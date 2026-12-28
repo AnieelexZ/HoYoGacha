@@ -1,0 +1,111 @@
+HoYoGacha (米游抽卡记录)
+Copyright (C) 2026 AnieelexZ
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+See the LICENSE file in the repository root for the full text of the
+GNU General Public License v3.0 (GPL-3.0).
+
+==============================================================================
+1. Launcher Icon Intellectual Property Notice (Excluded from GPL-3.0)
+==============================================================================
+
+The adaptive launcher icon vector files:
+  - app/src/main/res/drawable/ic_launcher_background.xml
+  - app/src/main/res/drawable/ic_launcher_foreground.xml
+  - app/src/main/res/drawable/ic_launcher_monochrome.xml
+
+are original non-commercial fan-art vector illustrations inspired by Klee
+(可莉) from Genshin Impact. The underlying character design, name, and
+intellectual property belong exclusively to miHoYo Co., Ltd. / Cognosphere
+Pte. Ltd. (HoYoverse).
+
+These launcher icon files are NOT granted commercial, trademark, or general
+re-licensing rights under GPL-3.0. If you fork, redistribute commercially,
+or rebrand this project, please replace the launcher icon with your own
+artwork.
+
+==============================================================================
+2. Inlined Apache-2.0 Third-Party Code
+==============================================================================
+
+File:
+  - app/src/main/java/com/hoyogacha/app/ui/components/AppIcons.kt
+
+Contains 16 Material Rounded ImageVector path definitions extracted from
+androidx.compose.material:material-icons-core and material-icons-extended.
+
+  Copyright (C) The Android Open Source Project / Google LLC
+  Licensed under the Apache License, Version 2.0
+  http://www.apache.org/licenses/LICENSE-2.0
+
+The Apache-2.0 license is compatible with GPL-3.0 (FSF).
+
+==============================================================================
+3. Third-Party Runtime & Test Dependencies
+==============================================================================
+
+Runtime dependencies (all Apache License 2.0):
+  - AndroidX Core / Lifecycle / Activity Compose / NavigationEvent / Room
+    (Copyright The Android Open Source Project / Google LLC)
+  - Jetpack Compose / Kotlin / kotlinx.coroutines / kotlinx.serialization
+    (Copyright JetBrains s.r.o. and Google LLC)
+  - compose-miuix-ui/miuix (top.yukonga.miuix.kmp:*)
+    https://github.com/compose-miuix-ui/miuix
+  - OkHttp (com.squareup.okhttp3:okhttp)
+    https://github.com/square/okhttp
+  - Coil (io.coil-kt:coil-compose)
+    https://github.com/coil-kt/coil
+  - ZXing Core (com.google.zxing:core)
+    https://github.com/zxing/zxing
+
+Test-only dependency:
+  - JUnit 4 (junit:junit) — Eclipse Public License 1.0 (EPL-1.0)
+    Not bundled in release APKs.
+
+==============================================================================
+4. Referenced Rules & External Runtime Data Sources
+==============================================================================
+
+- Scighost/Starward (MIT License)
+  https://github.com/Scighost/Starward
+  Reference for historical time-windowed 50/50 off-banner rules in
+  app/src/main/java/com/hoyogacha/app/domain/OffBannerRules.kt.
+
+- Mar-7th/StarRailRes (AGPL-3.0)
+  https://github.com/Mar-7th/StarRailRes
+  Metadata JSON and character/light-cone icons are dynamically fetched by
+  the client device at runtime via jsDelivr CDN. No StarRailRes assets are
+  committed to this repository or bundled in the APK.
+
+- EnkaNetwork/API-docs & enka.network
+  https://github.com/EnkaNetwork/API-docs
+  Zenless Zone Zero metadata and icons fetched at runtime via jsDelivr / CDN.
+
+- Project Amber (gi.yatta.moe)
+  Genshin Impact metadata and icons fetched at runtime.
+
+- Hakush.in (api.hakush.in)
+  Zenless Zone Zero Bangboo metadata and fallback icons fetched at runtime.
+
+- UIGF-org (UIGF v4.2 / v4.1 / v4.0 & SRGF v1.0 specifications)
+  https://uigf.org
+
+- miHoYo / HoYoverse public static Wiki endpoints
+  https://api-takumi-static.mihoyo.com
+
+==============================================================================
+5. Trademark & Non-Affiliation Disclaimer
+==============================================================================
+
+HoYoGacha (米游抽卡记录) is an unofficial, free, open-source community
+utility. It is NOT affiliated with, endorsed by, or sponsored by:
+  - miHoYo Co., Ltd. / Cognosphere Pte. Ltd. (HoYoverse)
+  - Xiaomi Corporation (HyperOS / 澎湃OS)
+
+All game names, character names, weapon/W-Engine/Bangboo names, logos, and
+in-game assets referenced or displayed at runtime remain the property of
+their respective copyright and trademark owners.

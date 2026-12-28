@@ -1,0 +1,30 @@
+# Gradle & Kotlin build caches
+.gradle/
+.kotlin/
+build/
+app/build/
+
+# Local environment & signing secrets
+local.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+google-services.json
+.agents/
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+
+# Built packages
+*.apk
+*.aab
+
+# IDE & OS metadata
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

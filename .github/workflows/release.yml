@@ -1,0 +1,203 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (defaults to v<versionName> from app/build.gradle.kts)'
+        required: false
+        type: string
+      notes:
+        description: 'Optional custom release notes (Markdown)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      EXPECTED_CERT_SHA256: '55cc8b6abe41aa368ff7ceb8d4c39505d6817ab810bdd8abffc673048b930cb6'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK 37.2 & Build-Tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || find "${ANDROID_SDK}/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -z "${SDKMANAGER}" ]; then
+            echo "sdkmanager not found under ${ANDROID_SDK}" >&2
+            exit 1
+          fi
+          "${SDKMANAGER}" --licenses <<< "$(printf 'y\n%.0s' {1..100})" >/dev/null
+          "${SDKMANAGER}" --install "platforms;android-37.2" "build-tools;36.0.0" "build-tools;37.0.0" <<< "$(printf 'y\n%.0s' {1..100})"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure persistent release keystore
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [ -z "${!var:-}" ]; then
+              echo "ERROR: Required GitHub Actions secret ${var} is missing. Refusing to build with an ephemeral debug keystore." >&2
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+          umask 077
+          printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_PATH}"
+          {
+            echo "REQUIRE_RELEASE_SIGNING=true"
+            echo "RELEASE_STORE_FILE=${KEYSTORE_PATH}"
+            echo "RELEASE_STORE_PASSWORD=${RELEASE_STORE_PASSWORD}"
+            echo "RELEASE_KEY_ALIAS=${RELEASE_KEY_ALIAS}"
+            echo "RELEASE_KEY_PASSWORD=${RELEASE_KEY_PASSWORD}"
+          } >> "${GITHUB_ENV}"
+          echo "Configured persistent release keystore from GitHub Secrets."
+
+      - name: Run unit tests and build Release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Resolve version and APK path
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' app/build.gradle.kts | head -n 1)"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG:-v${VERSION_NAME}}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          APK_PATH="app/build/outputs/apk/release/app-release-v${VERSION_NAME}.apk"
+          if [ ! -f "${APK_PATH}" ]; then
+            APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          fi
+          if [ ! -f "${APK_PATH}" ]; then
+            echo "Built APK not found under app/build/outputs/apk/release/" >&2
+            exit 1
+          fi
+          ls -lh "${APK_PATH}"
+          {
+            echo "tag=${TAG}"
+            echo "version_name=${VERSION_NAME}"
+            echo "version_code=${VERSION_CODE}"
+            echo "apk_path=${APK_PATH}"
+            echo "apk_name=$(basename "${APK_PATH}")"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Verify Release APK
+        shell: bash
+        env:
+          APK_PATH: ${{ steps.meta.outputs.apk_path }}
+        run: |
+          set -euo pipefail
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          CERT_OUTPUT="$("${ANDROID_SDK}/build-tools/37.0.0/apksigner" verify --print-certs "${APK_PATH}")"
+          printf '%s\n' "${CERT_OUTPUT}"
+          if printf '%s\n' "${CERT_OUTPUT}" | grep -qi "CN=Android Debug"; then
+            echo "ERROR: Release APK was signed with a debug certificate!" >&2
+            exit 1
+          fi
+          ACTUAL_SHA256="$(printf '%s\n' "${CERT_OUTPUT}" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F]{64}).*/\1/p' | head -n 1 | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_LOWER="$(printf '%s' "${EXPECTED_CERT_SHA256}" | tr '[:upper:]' '[:lower:]')"
+          if [ -z "${ACTUAL_SHA256}" ] || [ "${ACTUAL_SHA256}" != "${EXPECTED_LOWER}" ]; then
+            echo "ERROR: Signing certificate SHA-256 mismatch! expected=${EXPECTED_LOWER} actual=${ACTUAL_SHA256:-<empty>}" >&2
+            exit 1
+          fi
+          echo "Verified persistent signing certificate SHA-256: ${ACTUAL_SHA256}"
+          BADGING="$("${ANDROID_SDK}/build-tools/37.0.0/aapt2" dump badging "${APK_PATH}")"
+          printf '%s\n' "${BADGING}" | grep -E "^(package:|minSdkVersion|targetSdkVersion|application-label:)"
+          if printf '%s\n' "${BADGING}" | grep -q "^application-debuggable"; then
+            echo "ERROR: Release APK unexpectedly has application-debuggable set" >&2
+            exit 1
+          fi
+
+      - name: Upload Release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.apk_name }}
+          path: ${{ steps.meta.outputs.apk_path }}
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          APK_PATH: ${{ steps.meta.outputs.apk_path }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          INPUT_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          TITLE="HoYoGacha ${TAG}"
+          PRERELEASE_FLAG=()
+          if [[ "${TAG}" == *-* ]]; then
+            PRERELEASE_FLAG+=(--prerelease)
+          fi
+
+          NOTES_FILE="$(mktemp)"
+          if [ -n "${INPUT_NOTES:-}" ]; then
+            printf '%s\n' "${INPUT_NOTES}" > "${NOTES_FILE}"
+          elif [ "$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null || true)" = "tag" ]; then
+            git tag -l --format='%(contents)' "${TAG}" > "${NOTES_FILE}"
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_PATH}" --clobber
+            if [ -s "${NOTES_FILE}" ]; then
+              gh release edit "${TAG}" --title "${TITLE}" --notes-file "${NOTES_FILE}"
+            fi
+          else
+            if [ -s "${NOTES_FILE}" ]; then
+              gh release create "${TAG}" "${APK_PATH}" \
+                --target "${GITHUB_SHA}" \
+                --title "${TITLE}" \
+                --notes-file "${NOTES_FILE}" \
+                "${PRERELEASE_FLAG[@]}"
+            else
+              gh release create "${TAG}" "${APK_PATH}" \
+                --target "${GITHUB_SHA}" \
+                --title "${TITLE}" \
+                --generate-notes \
+                --notes "$(printf '### 安装包\n- `%s`（`versionCode = %s`，最低支持 Android 8.0 / API 26，固定正式签名，支持后续版本直接覆盖升级）\n' "${APK_NAME}" "${VERSION_CODE}")" \
+                "${PRERELEASE_FLAG[@]}"
+            fi
+          fi
+
+      - name: Clean up temporary release keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/release.keystore"
