@@ -1,0 +1,99 @@
+package com.hoyogacha.app.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface GachaDao {
+
+    @Query("SELECT * FROM gacha_accounts WHERE gameCode = :gameCode ORDER BY lastSyncTime DESC, uid ASC")
+    fun observeAccountsByGame(gameCode: String): Flow<List<GachaAccountEntity>>
+
+    @Query("SELECT * FROM gacha_accounts ORDER BY gameCode ASC, lastSyncTime DESC")
+    fun observeAllAccounts(): Flow<List<GachaAccountEntity>>
+
+    @Query("SELECT * FROM gacha_accounts ORDER BY gameCode ASC, uid ASC")
+    suspend fun getAllAccountsSync(): List<GachaAccountEntity>
+
+    @Query("SELECT * FROM gacha_accounts WHERE gameCode = :gameCode AND uid = :uid LIMIT 1")
+    suspend fun getAccount(gameCode: String, uid: String): GachaAccountEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAccount(account: GachaAccountEntity)
+
+    @Query("UPDATE gacha_accounts SET nickname = :nickname WHERE gameCode = :gameCode AND uid = :uid")
+    suspend fun updateAccountNickname(gameCode: String, uid: String, nickname: String)
+
+    @Query("DELETE FROM gacha_accounts WHERE gameCode = :gameCode AND uid = :uid")
+    suspend fun deleteAccount(gameCode: String, uid: String)
+
+    @Query("DELETE FROM gacha_records WHERE gameCode = :gameCode AND uid = :uid")
+    suspend fun deleteRecordsByAccount(gameCode: String, uid: String)
+
+    @Query("SELECT * FROM gacha_accounts WHERE gameCode = :gameCode ORDER BY lastSyncTime DESC, uid ASC")
+    suspend fun getAccountsByGameSync(gameCode: String): List<GachaAccountEntity>
+
+    @Query("DELETE FROM gacha_records WHERE gameCode = :gameCode AND uid IN (SELECT uid FROM gacha_accounts WHERE gameCode = :gameCode AND nickname LIKE :prefix)")
+    suspend fun deleteDemoRecordsByGame(gameCode: String, prefix: String)
+
+    @Query("DELETE FROM gacha_accounts WHERE gameCode = :gameCode AND nickname LIKE :prefix")
+    suspend fun deleteDemoAccountsByGame(gameCode: String, prefix: String)
+
+    @Transaction
+    suspend fun purgeDemoAccountsForGame(gameCode: String, prefix: String) {
+        deleteDemoRecordsByGame(gameCode, prefix)
+        deleteDemoAccountsByGame(gameCode, prefix)
+    }
+
+    @Query("UPDATE gacha_records SET gameCode = 'hk4e' WHERE gameCode = 'hk4e_ugc'")
+    suspend fun migrateLegacyUgcRecordsToGenshin()
+
+    @Query("DELETE FROM gacha_accounts WHERE gameCode = 'hk4e_ugc'")
+    suspend fun deleteLegacyUgcAccounts()
+
+    @Transaction
+    suspend fun deleteAccountAndRecords(gameCode: String, uid: String) {
+        deleteRecordsByAccount(gameCode, uid)
+        deleteAccount(gameCode, uid)
+    }
+
+    @Query(
+        """
+        SELECT * FROM gacha_records
+        WHERE gameCode = :gameCode AND uid = :uid
+        ORDER BY LENGTH(id) DESC, id DESC
+        """
+    )
+    fun observeRecords(gameCode: String, uid: String): Flow<List<GachaRecordEntity>>
+
+    @Query(
+        """
+        SELECT * FROM gacha_records
+        WHERE gameCode = :gameCode AND uid = :uid
+        ORDER BY LENGTH(id) ASC, id ASC
+        """
+    )
+    suspend fun getRecordsAscending(gameCode: String, uid: String): List<GachaRecordEntity>
+
+    @Query(
+        """
+        SELECT id FROM gacha_records
+        WHERE gameCode = :gameCode AND uid = :uid AND uigfGachaType = :uigfGachaType
+        """
+    )
+    suspend fun getExistingIdsForBanner(
+        gameCode: String,
+        uid: String,
+        uigfGachaType: String
+    ): List<String>
+
+    @Query("SELECT COUNT(*) FROM gacha_records WHERE gameCode = :gameCode AND uid = :uid")
+    suspend fun getRecordCount(gameCode: String, uid: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecords(records: List<GachaRecordEntity>)
+}
