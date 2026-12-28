@@ -235,57 +235,7 @@ class GachaRepository(
                     lastSyncTime = now
                 )
             )
-            dao.upsertRecords(
-                buildDemoBannerRecords(
-                    game = GameType.GENSHIN,
-                    uid = genshinUid,
-                    bannerCode = "301",
-                    baseId = 1710000000000000000L,
-                    highRankPities = listOf(76 to "芙宁娜", 78 to "刻晴", 42 to "那维莱特", 65 to "玛薇卡"),
-                    tailPulls = 34,
-                    midNames = listOf("班尼特", "行秋", "香菱", "菲谢尔", "西风剑", "祭礼残章"),
-                    lowNames = listOf("黎明神剑", "讨龙英杰谭", "冷刃", "弹弓"),
-                    highItemType = "角色",
-                    midItemType = "角色",
-                    lowItemType = "武器"
-                ) + buildDemoBannerRecords(
-                    game = GameType.GENSHIN,
-                    uid = genshinUid,
-                    bannerCode = "302",
-                    baseId = 1710000000000100000L,
-                    highRankPities = listOf(64 to "静水流涌之辉", 31 to "万世流涌大典"),
-                    tailPulls = 18,
-                    midNames = listOf("西风长枪", "祭礼弓", "流浪乐章"),
-                    lowNames = listOf("黑缨枪", "鸦羽弓", "以理服人"),
-                    highItemType = "武器",
-                    midItemType = "武器",
-                    lowItemType = "武器"
-                ) + buildDemoBannerRecords(
-                    game = GameType.GENSHIN,
-                    uid = genshinUid,
-                    bannerCode = "200",
-                    baseId = 1710000000000200000L,
-                    highRankPities = listOf(74 to "阿莫斯之弓"),
-                    tailPulls = 41,
-                    midNames = listOf("凯亚", "丽莎", "砂糖"),
-                    lowNames = listOf("神射手之誓", "魔导绪论"),
-                    highItemType = "武器",
-                    midItemType = "角色",
-                    lowItemType = "武器"
-                ) + buildDemoBannerRecords(
-                    game = GameType.GENSHIN,
-                    uid = genshinUid,
-                    bannerCode = "2000",
-                    baseId = 1715000000000000000L,
-                    highRankPities = listOf(61 to "星辉织梦套装", 44 to "幻月晨星套装"),
-                    tailPulls = 22,
-                    midNames = listOf("星辰披风", "夜曲礼帽", "微光发饰"),
-                    lowNames = listOf("普通饰件", "基础布料"),
-                    highItemType = "套装",
-                    midItemType = "饰品",
-                    lowItemType = "装饰"
-                )
-            )
+            dao.upsertRecords(buildDemoRecordsForGame(GameType.GENSHIN, genshinUid, now))
         }
 
         // 2. Honkai: Star Rail
@@ -301,33 +251,7 @@ class GachaRepository(
                     lastSyncTime = now
                 )
             )
-            dao.upsertRecords(
-                buildDemoBannerRecords(
-                    game = GameType.STAR_RAIL,
-                    uid = hsrUid,
-                    bannerCode = "11",
-                    baseId = 1720000000000000000L,
-                    highRankPities = listOf(75 to "黄泉", 28 to "流萤", 79 to "彦卿", 51 to "星期日"),
-                    tailPulls = 26,
-                    midNames = listOf("停云", "佩拉", "加拉赫", "舞！舞！舞！"),
-                    lowNames = listOf("蕃息", "锋镝", "轮契"),
-                    highItemType = "角色",
-                    midItemType = "角色",
-                    lowItemType = "光锥"
-                ) + buildDemoBannerRecords(
-                    game = GameType.STAR_RAIL,
-                    uid = hsrUid,
-                    bannerCode = "12",
-                    baseId = 1720000000000100000L,
-                    highRankPities = listOf(67 to "行于流逝的岸"),
-                    tailPulls = 12,
-                    midNames = listOf("晚安与睡颜", "记忆中的模样"),
-                    lowNames = listOf("物穰", "灵钥"),
-                    highItemType = "光锥",
-                    midItemType = "光锥",
-                    lowItemType = "光锥"
-                )
-            )
+            dao.upsertRecords(buildDemoRecordsForGame(GameType.STAR_RAIL, hsrUid, now))
         }
 
         // 3. Zenless Zone Zero
@@ -343,92 +267,255 @@ class GachaRepository(
                     lastSyncTime = now
                 )
             )
-            dao.upsertRecords(
-                buildDemoBannerRecords(
-                    game = GameType.ZZZ,
-                    uid = zzzUid,
-                    bannerCode = "2",
-                    baseId = 1730000000000000000L,
-                    highRankPities = listOf(77 to "艾莲", 80 to "猫又", 36 to "星见雅"),
-                    tailPulls = 45,
-                    midNames = listOf("苍角", "妮可", "露西", "安比"),
-                    lowNames = listOf("「月相」-望", "「湍流」-矢型", "「残响」-Ⅰ型"),
-                    highItemType = "代理人",
-                    midItemType = "代理人",
-                    lowItemType = "音擎"
-                ) + buildDemoBannerRecords(
-                    game = GameType.ZZZ,
-                    uid = zzzUid,
-                    bannerCode = "3",
-                    baseId = 1730000000000100000L,
-                    highRankPities = listOf(66 to "霰落星殿"),
-                    tailPulls = 14,
-                    midNames = listOf("含羞恶面", "聚宝箱"),
-                    lowNames = listOf("「灰烬」-钴蓝", "「电磁暴」-壹式"),
-                    highItemType = "音擎",
-                    midItemType = "音擎",
-                    lowItemType = "音擎"
-                )
-            )
+            dao.upsertRecords(buildDemoRecordsForGame(GameType.ZZZ, zzzUid, now))
         }
     }
 
-    private fun buildDemoBannerRecords(
-        game: GameType,
-        uid: String,
-        bannerCode: String,
-        baseId: Long,
-        highRankPities: List<Pair<Int, String>>,
-        tailPulls: Int,
-        midNames: List<String>,
-        lowNames: List<String>,
-        highItemType: String,
-        midItemType: String,
-        lowItemType: String
-    ): List<GachaRecordEntity> {
-        val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-        val startMillis = System.currentTimeMillis() - 90L * 24 * 3600 * 1000
-        val result = ArrayList<GachaRecordEntity>()
-        var seq = 0
+    private data class DemoPoolItem(
+        val name: String,
+        val itemId: String,
+        val itemType: String
+    )
 
-        fun addPull(name: String, itemType: String, rankType: String) {
-            seq += 1
-            val id = (baseId + seq).toString()
-            val timeStr = formatter.format(Date(startMillis + seq * 7200_000L))
-            result.add(
-                GachaRecordEntity(
-                    id = id,
-                    gameCode = game.code,
-                    uid = uid,
-                    gachaType = bannerCode,
-                    uigfGachaType = game.normalizeBannerType(bannerCode),
-                    time = timeStr,
-                    name = name,
-                    itemType = itemType,
-                    rankType = rankType
+    companion object {
+        internal fun buildDemoRecordsForGame(
+            game: GameType,
+            uid: String,
+            nowMillis: Long = System.currentTimeMillis()
+        ): List<GachaRecordEntity> = when (game) {
+            GameType.GENSHIN -> buildDemoBannerRecords(
+                game = GameType.GENSHIN,
+                uid = uid,
+                bannerCode = "301",
+                baseId = 1710000000000000000L,
+                nowMillis = nowMillis,
+                highRankPities = listOf(
+                    76 to DemoPoolItem("芙宁娜", "10000089", "角色"),
+                    78 to DemoPoolItem("刻晴", "10000042", "角色"),
+                    42 to DemoPoolItem("那维莱特", "10000087", "角色"),
+                    65 to DemoPoolItem("玛薇卡", "10000106", "角色")
+                ),
+                tailPulls = 34,
+                midItems = listOf(
+                    DemoPoolItem("班尼特", "10000032", "角色"),
+                    DemoPoolItem("行秋", "10000025", "角色"),
+                    DemoPoolItem("香菱", "10000023", "角色"),
+                    DemoPoolItem("菲谢尔", "10000031", "角色"),
+                    DemoPoolItem("西风剑", "11401", "武器"),
+                    DemoPoolItem("祭礼残章", "14403", "武器")
+                ),
+                lowItems = listOf(
+                    DemoPoolItem("黎明神剑", "11302", "武器"),
+                    DemoPoolItem("讨龙英杰谭", "14302", "武器"),
+                    DemoPoolItem("冷刃", "11301", "武器"),
+                    DemoPoolItem("弹弓", "15304", "武器")
+                )
+            ) + buildDemoBannerRecords(
+                game = GameType.GENSHIN,
+                uid = uid,
+                bannerCode = "302",
+                baseId = 1710000000000100000L,
+                nowMillis = nowMillis,
+                highRankPities = listOf(
+                    64 to DemoPoolItem("静水流涌之辉", "11513", "武器"),
+                    31 to DemoPoolItem("万世流涌大典", "14514", "武器")
+                ),
+                tailPulls = 18,
+                midItems = listOf(
+                    DemoPoolItem("西风长枪", "13407", "武器"),
+                    DemoPoolItem("祭礼弓", "15403", "武器"),
+                    DemoPoolItem("流浪乐章", "14402", "武器")
+                ),
+                lowItems = listOf(
+                    DemoPoolItem("黑缨枪", "13303", "武器"),
+                    DemoPoolItem("鸦羽弓", "15301", "武器"),
+                    DemoPoolItem("以理服人", "12305", "武器")
+                )
+            ) + buildDemoBannerRecords(
+                game = GameType.GENSHIN,
+                uid = uid,
+                bannerCode = "200",
+                baseId = 1710000000000200000L,
+                nowMillis = nowMillis,
+                highRankPities = listOf(
+                    74 to DemoPoolItem("阿莫斯之弓", "15502", "武器")
+                ),
+                tailPulls = 41,
+                midItems = listOf(
+                    DemoPoolItem("凯亚", "10000015", "角色"),
+                    DemoPoolItem("丽莎", "10000006", "角色"),
+                    DemoPoolItem("砂糖", "10000043", "角色")
+                ),
+                lowItems = listOf(
+                    DemoPoolItem("神射手之誓", "15302", "武器"),
+                    DemoPoolItem("魔导绪论", "14301", "武器")
+                )
+            ) + buildDemoBannerRecords(
+                game = GameType.GENSHIN,
+                uid = uid,
+                bannerCode = "2000",
+                baseId = 1715000000000000000L,
+                nowMillis = nowMillis,
+                highRankPities = listOf(
+                    61 to DemoPoolItem("星辉织梦套装", "", "套装"),
+                    44 to DemoPoolItem("幻月晨星套装", "", "套装")
+                ),
+                tailPulls = 22,
+                midItems = listOf(
+                    DemoPoolItem("星辰披风", "", "饰品"),
+                    DemoPoolItem("夜曲礼帽", "", "饰品"),
+                    DemoPoolItem("微光发饰", "", "饰品")
+                ),
+                lowItems = listOf(
+                    DemoPoolItem("普通饰件", "", "装饰"),
+                    DemoPoolItem("基础布料", "", "装饰")
+                )
+            )
+
+            GameType.STAR_RAIL -> buildDemoBannerRecords(
+                game = GameType.STAR_RAIL,
+                uid = uid,
+                bannerCode = "11",
+                baseId = 1720000000000000000L,
+                nowMillis = nowMillis,
+                highRankPities = listOf(
+                    75 to DemoPoolItem("黄泉", "1308", "角色"),
+                    28 to DemoPoolItem("流萤", "1310", "角色"),
+                    79 to DemoPoolItem("彦卿", "1209", "角色"),
+                    51 to DemoPoolItem("星期日", "1313", "角色")
+                ),
+                tailPulls = 26,
+                midItems = listOf(
+                    DemoPoolItem("停云", "1202", "角色"),
+                    DemoPoolItem("佩拉", "1106", "角色"),
+                    DemoPoolItem("加拉赫", "1301", "角色"),
+                    DemoPoolItem("舞！舞！舞！", "21018", "光锥")
+                ),
+                lowItems = listOf(
+                    DemoPoolItem("蕃息", "20015", "光锥"),
+                    DemoPoolItem("锋镝", "20000", "光锥"),
+                    DemoPoolItem("轮契", "20012", "光锥")
+                )
+            ) + buildDemoBannerRecords(
+                game = GameType.STAR_RAIL,
+                uid = uid,
+                bannerCode = "12",
+                baseId = 1720000000000100000L,
+                nowMillis = nowMillis,
+                highRankPities = listOf(
+                    67 to DemoPoolItem("行于流逝的岸", "23024", "光锥")
+                ),
+                tailPulls = 12,
+                midItems = listOf(
+                    DemoPoolItem("晚安与睡颜", "21001", "光锥"),
+                    DemoPoolItem("记忆中的模样", "21004", "光锥")
+                ),
+                lowItems = listOf(
+                    DemoPoolItem("物穰", "20001", "光锥"),
+                    DemoPoolItem("灵钥", "20013", "光锥")
+                )
+            )
+
+            GameType.ZZZ -> buildDemoBannerRecords(
+                game = GameType.ZZZ,
+                uid = uid,
+                bannerCode = "2",
+                baseId = 1730000000000000000L,
+                nowMillis = nowMillis,
+                highRankPities = listOf(
+                    77 to DemoPoolItem("艾莲", "1191", "代理人"),
+                    80 to DemoPoolItem("猫又", "1021", "代理人"),
+                    36 to DemoPoolItem("星见雅", "1091", "代理人")
+                ),
+                tailPulls = 45,
+                midItems = listOf(
+                    DemoPoolItem("苍角", "1131", "代理人"),
+                    DemoPoolItem("妮可", "1031", "代理人"),
+                    DemoPoolItem("露西", "1151", "代理人"),
+                    DemoPoolItem("安比", "1011", "代理人")
+                ),
+                lowItems = listOf(
+                    DemoPoolItem("「月相」-望", "12001", "音擎"),
+                    DemoPoolItem("「湍流」-矢型", "12008", "音擎"),
+                    DemoPoolItem("「残响」-Ⅰ型", "12004", "音擎")
+                )
+            ) + buildDemoBannerRecords(
+                game = GameType.ZZZ,
+                uid = uid,
+                bannerCode = "3",
+                baseId = 1730000000000100000L,
+                nowMillis = nowMillis,
+                highRankPities = listOf(
+                    66 to DemoPoolItem("霰落星殿", "14109", "音擎")
+                ),
+                tailPulls = 14,
+                midItems = listOf(
+                    DemoPoolItem("含羞恶面", "13113", "音擎"),
+                    DemoPoolItem("聚宝箱", "13103", "音擎")
+                ),
+                lowItems = listOf(
+                    DemoPoolItem("「灰烬」-钴蓝", "12015", "音擎"),
+                    DemoPoolItem("「电磁暴」-壹式", "12010", "音擎")
                 )
             )
         }
 
-        for ((pity, highName) in highRankPities) {
-            for (step in 1 until pity) {
+        private fun buildDemoBannerRecords(
+            game: GameType,
+            uid: String,
+            bannerCode: String,
+            baseId: Long,
+            nowMillis: Long,
+            highRankPities: List<Pair<Int, DemoPoolItem>>,
+            tailPulls: Int,
+            midItems: List<DemoPoolItem>,
+            lowItems: List<DemoPoolItem>
+        ): List<GachaRecordEntity> {
+            val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            val startMillis = nowMillis - 90L * 24 * 3600 * 1000
+            val result = ArrayList<GachaRecordEntity>()
+            var seq = 0
+
+            fun addPull(item: DemoPoolItem, rankType: String) {
+                seq += 1
+                val id = (baseId + seq).toString()
+                val timeStr = formatter.format(Date(startMillis + seq * 7200_000L))
+                result.add(
+                    GachaRecordEntity(
+                        id = id,
+                        gameCode = game.code,
+                        uid = uid,
+                        gachaType = bannerCode,
+                        uigfGachaType = game.normalizeBannerType(bannerCode),
+                        itemId = item.itemId,
+                        time = timeStr,
+                        name = item.name,
+                        itemType = item.itemType,
+                        rankType = rankType
+                    )
+                )
+            }
+
+            for ((pity, highItem) in highRankPities) {
+                for (step in 1 until pity) {
+                    if (step % 9 == 0) {
+                        addPull(midItems[seq % midItems.size], game.midRankCode)
+                    } else {
+                        addPull(lowItems[seq % lowItems.size], game.lowRankCode)
+                    }
+                }
+                addPull(highItem, game.highRankCode)
+            }
+
+            for (step in 1..tailPulls) {
                 if (step % 9 == 0) {
-                    addPull(midNames[(seq) % midNames.size], midItemType, game.midRankCode)
+                    addPull(midItems[seq % midItems.size], game.midRankCode)
                 } else {
-                    addPull(lowNames[(seq) % lowNames.size], lowItemType, game.lowRankCode)
+                    addPull(lowItems[seq % lowItems.size], game.lowRankCode)
                 }
             }
-            addPull(highName, highItemType, game.highRankCode)
-        }
 
-        for (step in 1..tailPulls) {
-            if (step % 9 == 0) {
-                addPull(midNames[(seq) % midNames.size], midItemType, game.midRankCode)
-            } else {
-                addPull(lowNames[(seq) % lowNames.size], lowItemType, game.lowRankCode)
-            }
+            return result
         }
-
-        return result
     }
 }

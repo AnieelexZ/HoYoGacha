@@ -92,42 +92,13 @@ class ItemIconRepository(
         itemName: String,
         itemType: String,
         snapshot: IconCatalogSnapshot = _catalog.value
-    ): String? {
-        val id = itemId.trim()
-        val name = itemName.trim()
-        val normalizedName = name.lowercase()
-
-        return when (game) {
-            GameType.GENSHIN -> {
-                snapshot.genshinById[id]
-                    ?: snapshot.genshinByName[name]
-                    ?: snapshot.genshinByName[normalizedName]
-                    ?: BUILTIN_GENSHIN_ICONS[name]
-            }
-
-            GameType.STAR_RAIL -> {
-                // StarRailRes maps numeric item_id directly without waiting for metadata
-                if (id.isNotBlank() && id.all { it.isDigit() }) {
-                    val isLightCone = id.length >= 5 ||
-                        itemType.contains("光锥") ||
-                        itemType.contains("Light Cone", ignoreCase = true)
-                    val path = if (isLightCone) "icon/light_cone/$id.png" else "icon/character/$id.png"
-                    "$HSR_CDN_BASE/$path"
-                } else {
-                    snapshot.hsrByName[name]
-                        ?: snapshot.hsrByName[normalizedName]
-                        ?: BUILTIN_HSR_ICONS[name]
-                }
-            }
-
-            GameType.ZZZ -> {
-                snapshot.zzzById[id]
-                    ?: snapshot.zzzByName[name]
-                    ?: snapshot.zzzByName[normalizedName]
-                    ?: BUILTIN_ZZZ_ICONS[name]
-            }
-        }
-    }
+    ): String? = resolveIconUrlFromSnapshot(
+        game = game,
+        itemId = itemId,
+        itemName = itemName,
+        itemType = itemType,
+        snapshot = snapshot
+    )
 
     private fun fetchGenshinIndex(
         byId: MutableMap<String, String>,
@@ -210,7 +181,15 @@ class ItemIconRepository(
                             val nameKey = obj["Name"]?.jsonPrimitive?.content.orEmpty()
                             val localized = zhLoc[nameKey]
                             if (!localized.isNullOrBlank()) {
-                                byName[localized.trim()] = iconUrl
+                                val trimmed = localized.trim()
+                                byName[trimmed] = iconUrl
+                                val stripped = stripZzzBrackets(trimmed)
+                                if (stripped.isNotBlank() && stripped != trimmed) {
+                                    byName[stripped] = iconUrl
+                                }
+                                for (alias in ZZZ_ID_TO_ALIASES[idKey].orEmpty()) {
+                                    byName[alias] = iconUrl
+                                }
                             }
                         }
                     }
@@ -230,7 +209,12 @@ class ItemIconRepository(
                             val nameKey = obj["ItemName"]?.jsonPrimitive?.content.orEmpty()
                             val localized = zhLoc[nameKey]
                             if (!localized.isNullOrBlank()) {
-                                byName[localized.trim()] = iconUrl
+                                val trimmed = localized.trim()
+                                byName[trimmed] = iconUrl
+                                val stripped = stripZzzBrackets(trimmed)
+                                if (stripped.isNotBlank() && stripped != trimmed) {
+                                    byName[stripped] = iconUrl
+                                }
                             }
                         }
                     }
@@ -274,6 +258,103 @@ class ItemIconRepository(
         private const val CACHE_TTL_MILLIS = 7L * 24 * 3600 * 1000
         private const val HSR_CDN_BASE = "https://cdn.jsdelivr.net/gh/Mar-7th/StarRailRes@master"
 
+        internal fun resolveIconUrlFromSnapshot(
+            game: GameType,
+            itemId: String,
+            itemName: String,
+            itemType: String,
+            snapshot: IconCatalogSnapshot
+        ): String? {
+            val id = itemId.trim()
+            val name = itemName.trim()
+            val normalizedName = name.lowercase()
+
+            return when (game) {
+                GameType.GENSHIN -> {
+                    snapshot.genshinById[id]
+                        ?: snapshot.genshinByName[name]
+                        ?: snapshot.genshinByName[normalizedName]
+                        ?: BUILTIN_GENSHIN_ICONS[name]
+                }
+
+                GameType.STAR_RAIL -> {
+                    // StarRailRes maps numeric item_id directly without waiting for metadata
+                    if (id.isNotBlank() && id.all { it.isDigit() }) {
+                        val isLightCone = id.length >= 5 ||
+                            itemType.contains("光锥") ||
+                            itemType.contains("Light Cone", ignoreCase = true)
+                        val path = if (isLightCone) "icon/light_cone/$id.png" else "icon/character/$id.png"
+                        "$HSR_CDN_BASE/$path"
+                    } else {
+                        snapshot.hsrByName[name]
+                            ?: snapshot.hsrByName[normalizedName]
+                            ?: BUILTIN_HSR_ICONS[name]
+                    }
+                }
+
+                GameType.ZZZ -> {
+                    val stripped = stripZzzBrackets(name)
+                    val alias = ZZZ_NAME_ALIASES[name] ?: ZZZ_NAME_ALIASES[stripped]
+                    val bracketed = if (stripped.isNotBlank() && stripped == name) "「$stripped」" else null
+                    snapshot.zzzById[id]
+                        ?: snapshot.zzzByName[name]
+                        ?: snapshot.zzzByName[normalizedName]
+                        ?: snapshot.zzzByName[stripped]
+                        ?: bracketed?.let { snapshot.zzzByName[it] }
+                        ?: alias?.let { snapshot.zzzByName[it] }
+                        ?: BUILTIN_ZZZ_ICONS[name]
+                        ?: BUILTIN_ZZZ_ICONS[stripped]
+                        ?: alias?.let { BUILTIN_ZZZ_ICONS[it] }
+                }
+            }
+        }
+
+        private fun stripZzzBrackets(raw: String): String =
+            raw.replace("「", "").replace("」", "").trim()
+
+        private val ZZZ_NAME_ALIASES = mapOf(
+            "星见雅" to "雅",
+            "月城柳" to "柳",
+            "浅羽悠真" to "悠真",
+            "浮波柚叶" to "柚叶",
+            "狛野真斗" to "真斗",
+            "安比·德玛拉" to "安比",
+            "比利·奇德" to "比利",
+            "妮可·德玛拉" to "妮可",
+            "猫宫又奈" to "猫又",
+            "艾莲·乔" to "艾莲",
+            "冯·莱卡恩" to "莱卡恩",
+            "可琳·威克斯" to "可琳",
+            "亚历山德丽娜·莎芭丝提安" to "丽娜",
+            "珂蕾妲·贝洛伯格" to "珂蕾妲",
+            "本·比格" to "本",
+            "安东·伊万诺夫" to "安东",
+            "格莉丝·霍华德" to "格莉丝",
+            "派派·韦尔" to "派派",
+            "露西亚娜·德·蒙特夫" to "露西",
+            "凯撒·金" to "凯撒",
+            "柏妮思·怀特" to "柏妮思",
+            "简·杜" to "简",
+            "赛斯·洛威尔" to "赛斯",
+            "伊芙琳·舒瓦利耶" to "伊芙琳",
+            "雨果·维拉德" to "雨果",
+            "薇薇安·班希" to "薇薇安",
+            "爱丽丝·泰姆菲尔德" to "爱丽丝",
+            "奥菲丝&鬼火" to "奥菲丝&「鬼火」"
+        )
+
+        private val ZZZ_ID_TO_ALIASES = mapOf(
+            "1091" to listOf("星见雅"),
+            "1221" to listOf("月城柳"),
+            "1201" to listOf("浅羽悠真"),
+            "1411" to listOf("浮波柚叶"),
+            "1441" to listOf("狛野真斗"),
+            "1041" to listOf("11号"),
+            "1361" to listOf("扳机"),
+            "1461" to listOf("席德"),
+            "1301" to listOf("奥菲丝&鬼火")
+        )
+
         // Curated instant-hit map for popular/demo items before network catalog loads
         private val BUILTIN_GENSHIN_ICONS = mapOf(
             "芙宁娜" to "https://gi.yatta.moe/assets/UI/UI_AvatarIcon_Furina.png",
@@ -313,13 +394,21 @@ class ItemIconRepository(
         )
 
         private val BUILTIN_ZZZ_ICONS = mapOf(
-            "艾莲" to "https://enka.network/ui/zzz/IconRoleCircle19.png",
-            "星见雅" to "https://enka.network/ui/zzz/IconRoleCircle09.png",
-            "猫又" to "https://enka.network/ui/zzz/IconRoleCircle02.png",
-            "苍角" to "https://enka.network/ui/zzz/IconRoleCircle13.png",
-            "妮可" to "https://enka.network/ui/zzz/IconRoleCircle03.png",
-            "露西" to "https://enka.network/ui/zzz/IconRoleCircle15.png",
-            "安比" to "https://enka.network/ui/zzz/IconRoleCircle01.png"
+            "艾莲" to "https://enka.network/ui/zzz/IconRoleCircle21.png",
+            "星见雅" to "https://enka.network/ui/zzz/IconRoleCircle13.png",
+            "雅" to "https://enka.network/ui/zzz/IconRoleCircle13.png",
+            "猫又" to "https://enka.network/ui/zzz/IconRoleCircle11.png",
+            "11号" to "https://enka.network/ui/zzz/IconRoleCircle05.png",
+            "「11号」" to "https://enka.network/ui/zzz/IconRoleCircle05.png",
+            "珂蕾妲" to "https://enka.network/ui/zzz/IconRoleCircle14.png",
+            "莱卡恩" to "https://enka.network/ui/zzz/IconRoleCircle18.png",
+            "格莉丝" to "https://enka.network/ui/zzz/IconRoleCircle20.png",
+            "丽娜" to "https://enka.network/ui/zzz/IconRoleCircle22.png",
+            "苍角" to "https://enka.network/ui/zzz/IconRoleCircle17.png",
+            "妮可" to "https://enka.network/ui/zzz/IconRoleCircle12.png",
+            "露西" to "https://enka.network/ui/zzz/IconRoleCircle27.png",
+            "安比" to "https://enka.network/ui/zzz/IconRoleCircle01.png",
+            "霰落星殿" to "https://enka.network/ui/zzz/Weapon_S_1091.png"
         )
     }
 }

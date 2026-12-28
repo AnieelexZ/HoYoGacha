@@ -173,7 +173,7 @@ enum class GameType(
             BannerConfig("5", "邦布频段", maxPity = 80, softPity = 65, tracksFiftyFifty = false, isEventBanner = false)
         ),
         standardHighRankCharacters = setOf(
-            "猫又", "11号", "珂蕾妲", "莱卡恩", "格莉丝", "丽娜",
+            "猫又", "11号", "「11号」", "珂蕾妲", "莱卡恩", "格莉丝", "丽娜",
             "nekomata", "soldier 11", "koleda", "lycaon", "grace", "rina"
         )
     );
@@ -202,8 +202,11 @@ enum class GameType(
 
     fun isStandardOffBanner(itemName: String): Boolean {
         val trimmed = itemName.trim()
+        val stripped = trimmed.replace("「", "").replace("」", "").trim()
         return standardHighRankCharacters.contains(trimmed) ||
-            standardHighRankCharacters.contains(trimmed.lowercase())
+            standardHighRankCharacters.contains(trimmed.lowercase()) ||
+            standardHighRankCharacters.contains(stripped) ||
+            standardHighRankCharacters.contains(stripped.lowercase())
     }
 
     fun rarityLabel(rankType: String): String = when (rankType) {
