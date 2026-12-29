@@ -2,11 +2,6 @@ package com.hoyogacha.app.model
 
 import androidx.compose.runtime.Immutable
 
-enum class CheckInKind {
-    GAME_BENEFIT,
-    BBS_FORUM
-}
-
 enum class CheckInStatus {
     UNKNOWN,
     NOT_SIGNED,
@@ -18,7 +13,6 @@ enum class CheckInStatus {
 @Immutable
 data class CheckInRecordState(
     val key: String,
-    val kind: CheckInKind,
     val gameType: GameType,
     val status: CheckInStatus = CheckInStatus.UNKNOWN,
     val isRunning: Boolean = false,
@@ -42,9 +36,8 @@ data class GeetestChallengeRequest(
     val subtitle: String,
     val gt: String,
     val challenge: String,
-    val isBbsVerification: Boolean,
     val fallbackWebUrl: String?,
     val sessionKey: String,
     val gameType: GameType,
-    val roleKey: String? = null
+    val roleKey: String
 )

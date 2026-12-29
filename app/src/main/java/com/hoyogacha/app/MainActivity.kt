@@ -407,7 +407,6 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                         onNavigateToSync = { animateDockTo(AppTab.SYNC.ordinal) },
                         onRunAllCheckIns = viewModel::runAllCheckIns,
                         onRunGameBenefitSign = viewModel::runSingleGameBenefitSign,
-                        onRunBbsForumSign = viewModel::runSingleBbsForumSign,
                         onRefreshAllDailyNotes = viewModel::refreshAllDailyNotes,
                         onRefreshSingleDailyNote = viewModel::refreshSingleDailyNote,
                         onSwitchAccount = { game, uid ->

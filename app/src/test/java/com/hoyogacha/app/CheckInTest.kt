@@ -3,7 +3,6 @@ package com.hoyogacha.app
 import com.hoyogacha.app.data.local.CheckInCacheStore
 import com.hoyogacha.app.data.local.KeyValuePrefs
 import com.hoyogacha.app.data.local.PassportRegion
-import com.hoyogacha.app.data.remote.BbsSignOutcome
 import com.hoyogacha.app.data.remote.CheckInRemoteClient
 import com.hoyogacha.app.data.remote.GameSignOutcome
 import com.hoyogacha.app.model.GameType
@@ -45,21 +44,23 @@ class CheckInTest {
             awardText = "原石 ×20"
         )
         store.markSigned(
-            key = "bbs::cn_1::hk4e",
+            key = "game::cn_1::hkrpg_cn_2002",
             todayKey = day1Key,
-            awardText = "+10 米游币"
+            totalSignDays = 8,
+            awardText = "星琼 ×20"
         )
 
         val reloadedSameDay = CheckInCacheStore(backing).loadTodaySignedMap(day1Key)
         assertEquals(2, reloadedSameDay.size)
         assertEquals(12, reloadedSameDay["game::cn_1::hk4e_cn_1001"]?.totalSignDays)
         assertEquals("原石 ×20", reloadedSameDay["game::cn_1::hk4e_cn_1001"]?.awardText)
+        assertEquals(8, reloadedSameDay["game::cn_1::hkrpg_cn_2002"]?.totalSignDays)
 
         // Rollover clears yesterday's entries from view
         val reloadedNextDay = CheckInCacheStore(backing).loadTodaySignedMap(day2Key)
         assertTrue(reloadedNextDay.isEmpty())
 
-        // Removal cleans both game & bbs keys
+        // Removal cleans individual key and remaining session keys
         store.removeKey("game::cn_1::hk4e_cn_1001")
         assertEquals(1, CheckInCacheStore(backing).loadTodaySignedMap(day1Key).size)
         store.removeBySessionPrefix("cn_1::")
@@ -67,11 +68,7 @@ class CheckInTest {
     }
 
     @Test
-    fun gameSignEndpoints_andBbsGids_matchAllRegionsAndGames() {
-        assertEquals("2", CheckInRemoteClient.bbsGidsForGame(GameType.GENSHIN))
-        assertEquals("6", CheckInRemoteClient.bbsGidsForGame(GameType.STAR_RAIL))
-        assertEquals("8", CheckInRemoteClient.bbsGidsForGame(GameType.ZZZ))
-
+    fun gameSignEndpoints_matchAllRegionsAndGames() {
         val cnGi = CheckInRemoteClient.gameSignEndpoints(PassportRegion.CN_MIYOUSHE, GameType.GENSHIN)
         val cnHsr = CheckInRemoteClient.gameSignEndpoints(PassportRegion.CN_MIYOUSHE, GameType.STAR_RAIL)
         val cnZzz = CheckInRemoteClient.gameSignEndpoints(PassportRegion.CN_MIYOUSHE, GameType.ZZZ)
@@ -112,19 +109,21 @@ class CheckInTest {
     }
 
     @Test
-    fun parseBbsSignResponse_handlesPointsAlreadySignedAnd1034() {
-        val okJson = json.parseToJsonElement("""{"retcode":0,"message":"OK","data":{"points":10}}""").jsonObject
-        val okOutcome = CheckInRemoteClient.parseBbsSignResponse(okJson)
-        assertTrue(okOutcome is BbsSignOutcome.Signed)
-        assertEquals(10, (okOutcome as BbsSignOutcome.Signed).points)
+    fun parseGameSignResponse_handlesRiskCodeWithoutBooleanAndMissingChallenge() {
+        val riskCodeOnlyJson = json.parseToJsonElement(
+            """{"retcode":0,"message":"OK","data":{"risk_code":375,"gt":"12345678abcdef90","challenge":"fedcba9876543210","success":0}}"""
+        ).jsonObject
+        val riskOutcome = CheckInRemoteClient.parseGameSignResponse(riskCodeOnlyJson, "https://act.mihoyo.com/fallback")
+        assertTrue(riskOutcome is GameSignOutcome.NeedGeetest)
+        riskOutcome as GameSignOutcome.NeedGeetest
+        assertEquals("12345678abcdef90", riskOutcome.gt)
+        assertEquals("fedcba9876543210", riskOutcome.challenge)
+        assertEquals("https://act.mihoyo.com/fallback", riskOutcome.fallbackWebUrl)
 
-        val alreadyJson = json.parseToJsonElement("""{"retcode":1008,"message":"already signed"}""").jsonObject
-        assertEquals(BbsSignOutcome.AlreadySigned, CheckInRemoteClient.parseBbsSignResponse(alreadyJson))
-
-        val verifyJson = json.parseToJsonElement("""{"retcode":1034,"message":"captcha"}""").jsonObject
-        assertEquals(BbsSignOutcome.NeedCreateVerification, CheckInRemoteClient.parseBbsSignResponse(verifyJson))
-
-        val failJson = json.parseToJsonElement("""{"retcode":-1,"message":"boom"}""").jsonObject
-        assertTrue(CheckInRemoteClient.parseBbsSignResponse(failJson) is BbsSignOutcome.Failed)
+        val missingChallengeJson = json.parseToJsonElement(
+            """{"retcode":0,"message":"OK","data":{"is_risk":true,"risk_code":375}}"""
+        ).jsonObject
+        val failedOutcome = CheckInRemoteClient.parseGameSignResponse(missingChallengeJson)
+        assertTrue(failedOutcome is GameSignOutcome.Failed)
     }
 }

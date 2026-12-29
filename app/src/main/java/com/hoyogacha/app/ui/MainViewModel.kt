@@ -10,13 +10,11 @@ import com.hoyogacha.app.data.local.CheckInCacheStore
 import com.hoyogacha.app.data.local.DailyNoteCacheStore
 import com.hoyogacha.app.data.local.GachaAccountEntity
 import com.hoyogacha.app.data.local.GachaRecordEntity
-import com.hoyogacha.app.data.local.PassportRegion
 import com.hoyogacha.app.data.local.PassportSessionStore
 import com.hoyogacha.app.data.local.SavedPassportSession
 import com.hoyogacha.app.data.local.UserPreferencesStore
 import com.hoyogacha.app.data.remote.AppUpdateChecker
 import com.hoyogacha.app.data.remote.AppUpdateState
-import com.hoyogacha.app.data.remote.BbsSignOutcome
 import com.hoyogacha.app.data.remote.CheckInRemoteClient
 import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
 import com.hoyogacha.app.data.remote.GachaUrlParser
@@ -31,7 +29,6 @@ import com.hoyogacha.app.domain.GachaStatisticsCalculator
 import com.hoyogacha.app.domain.UigfExportVersion
 import com.hoyogacha.app.model.AccountOverviewStats
 import com.hoyogacha.app.model.BannerConfig
-import com.hoyogacha.app.model.CheckInKind
 import com.hoyogacha.app.model.CheckInRecordState
 import com.hoyogacha.app.model.CheckInStatus
 import com.hoyogacha.app.model.FetchProgress
@@ -156,10 +153,10 @@ class MainViewModel(
     private val appUpdateChecker: AppUpdateChecker
 ) : ViewModel() {
 
-    private sealed interface CheckInTarget {
-        data class GameBenefit(val session: SavedPassportSession, val role: BoundGameRole) : CheckInTarget
-        data class BbsForum(val session: SavedPassportSession, val gameType: GameType) : CheckInTarget
-    }
+    private data class CheckInTarget(
+        val session: SavedPassportSession,
+        val role: BoundGameRole
+    )
 
     private val initialSelection = userPreferencesStore.loadSelection()
     private val selectedGameFlow = MutableStateFlow(initialSelection.selectedGame)
@@ -720,7 +717,7 @@ class MainViewModel(
     }
 
     // =========================================================================
-    // 每日签到（游戏福利签到 + 米游社社区讨论区打卡，仅限签到不含刷帖点赞）
+    // 每日签到（游戏福利签到，点击刷新自动签到）
     // =========================================================================
 
     private sealed interface SingleCheckInResult {
@@ -741,6 +738,36 @@ class MainViewModel(
         }
     }
 
+    private fun hydrateTodayCheckInCache(
+        sessions: List<SavedPassportSession>,
+        todayKey: String,
+        cachedSigned: Map<String, com.hoyogacha.app.data.local.CachedSignedItem>
+    ) {
+        synchronized(checkInStatesByKeyFlow) {
+            val merged = LinkedHashMap(checkInStatesByKeyFlow.value)
+            merged.entries.removeAll { (_, state) ->
+                state.dateKey.isNotBlank() && state.dateKey != todayKey
+            }
+            for (session in sessions) {
+                for (role in session.boundRoles) {
+                    val key = gameCheckInKey(session.sessionKey, role.roleKey)
+                    val cached = cachedSigned[key]
+                    if (cached != null) {
+                        merged[key] = CheckInRecordState(
+                            key = key,
+                            gameType = role.gameType,
+                            status = CheckInStatus.SIGNED,
+                            totalSignDays = cached.totalSignDays,
+                            todayAwardText = cached.awardText,
+                            dateKey = todayKey
+                        )
+                    }
+                }
+            }
+            checkInStatesByKeyFlow.value = merged
+        }
+    }
+
     fun loadTodayCheckInStatusIfNeeded() {
         viewModelScope.launch(Dispatchers.IO) {
             passportSessionStore.ensureLoaded()
@@ -749,49 +776,7 @@ class MainViewModel(
 
             val todayKey = CheckInCacheStore.todayBeijingDateKey()
             val cachedSigned = checkInCacheStore.loadTodaySignedMap(todayKey)
-
-            synchronized(checkInStatesByKeyFlow) {
-                val merged = LinkedHashMap(checkInStatesByKeyFlow.value)
-                // Drop stale previous-day states
-                merged.entries.removeAll { (_, state) ->
-                    state.dateKey.isNotBlank() && state.dateKey != todayKey
-                }
-                for (session in sessions) {
-                    for (role in session.boundRoles) {
-                        val key = gameCheckInKey(session.sessionKey, role.roleKey)
-                        val cached = cachedSigned[key]
-                        if (cached != null) {
-                            merged[key] = CheckInRecordState(
-                                key = key,
-                                kind = CheckInKind.GAME_BENEFIT,
-                                gameType = role.gameType,
-                                status = CheckInStatus.SIGNED,
-                                totalSignDays = cached.totalSignDays,
-                                todayAwardText = cached.awardText,
-                                dateKey = todayKey
-                            )
-                        }
-                    }
-                    if (session.region == PassportRegion.CN_MIYOUSHE && session.stoken.isNotBlank()) {
-                        for (game in GameType.entries) {
-                            if (session.boundRoles.none { it.gameType == game }) continue
-                            val key = bbsCheckInKey(session.sessionKey, game)
-                            val cached = cachedSigned[key]
-                            if (cached != null) {
-                                merged[key] = CheckInRecordState(
-                                    key = key,
-                                    kind = CheckInKind.BBS_FORUM,
-                                    gameType = game,
-                                    status = CheckInStatus.SIGNED,
-                                    todayAwardText = cached.awardText,
-                                    dateKey = todayKey
-                                )
-                            }
-                        }
-                    }
-                }
-                checkInStatesByKeyFlow.value = merged
-            }
+            hydrateTodayCheckInCache(sessions, todayKey, cachedSigned)
 
             if (lastCheckInInfoQueryDateKey == todayKey) return@launch
             lastCheckInInfoQueryDateKey = todayKey
@@ -828,7 +813,6 @@ class MainViewModel(
                         updateCheckInState(key) {
                             CheckInRecordState(
                                 key = key,
-                                kind = CheckInKind.GAME_BENEFIT,
                                 gameType = role.gameType,
                                 status = CheckInStatus.SIGNED,
                                 totalSignDays = info.totalSignDays,
@@ -840,7 +824,6 @@ class MainViewModel(
                         updateCheckInState(key) {
                             CheckInRecordState(
                                 key = key,
-                                kind = CheckInKind.GAME_BENEFIT,
                                 gameType = role.gameType,
                                 status = CheckInStatus.NOT_SIGNED,
                                 totalSignDays = info.totalSignDays,
@@ -859,45 +842,85 @@ class MainViewModel(
 
     fun runAllCheckIns() {
         if (isCheckingInAllFlow.value || checkInJob?.isActive == true) return
-        val sessions = passportSessionStore.sessions.value
-        val todayKey = CheckInCacheStore.todayBeijingDateKey()
-        val cachedSigned = checkInCacheStore.loadTodaySignedMap(todayKey)
-        val states = checkInStatesByKeyFlow.value
+        checkInJob = viewModelScope.launch(Dispatchers.IO) {
+            passportSessionStore.ensureLoaded()
+            val sessions = passportSessionStore.sessions.value
+            val allRoles = sessions.flatMap { session ->
+                session.boundRoles.map { role -> CheckInTarget(session, role) }
+            }
+            if (allRoles.isEmpty()) {
+                _events.tryEmit(UiEvent.ShowMessage("暂无已登录的绑定角色，请先在「同步」页扫码登录"))
+                return@launch
+            }
 
-        fun isSignedToday(key: String): Boolean {
-            if (key in cachedSigned) return true
-            val state = states[key]
-            return state?.status == CheckInStatus.SIGNED && state.dateKey == todayKey
-        }
+            val todayKey = CheckInCacheStore.todayBeijingDateKey()
+            val cachedSigned = checkInCacheStore.loadTodaySignedMap(todayKey)
+            hydrateTodayCheckInCache(sessions, todayKey, cachedSigned)
 
-        val queue = buildList {
-            for (session in sessions) {
-                for (role in session.boundRoles) {
-                    val key = gameCheckInKey(session.sessionKey, role.roleKey)
-                    if (!isSignedToday(key)) {
-                        add(CheckInTarget.GameBenefit(session, role))
-                    }
+            val states = checkInStatesByKeyFlow.value
+            val queue = allRoles.filterNot { target ->
+                val key = gameCheckInKey(target.session.sessionKey, target.role.roleKey)
+                if (key in cachedSigned) {
+                    true
+                } else {
+                    val state = states[key]
+                    state?.status == CheckInStatus.SIGNED && state.dateKey == todayKey
                 }
             }
-            for (session in sessions) {
-                if (session.region != PassportRegion.CN_MIYOUSHE || session.stoken.isBlank()) continue
-                for (game in GameType.entries) {
-                    if (session.boundRoles.none { it.gameType == game }) continue
-                    val key = bbsCheckInKey(session.sessionKey, game)
-                    if (!isSignedToday(key)) {
-                        add(CheckInTarget.BbsForum(session, game))
+
+            if (queue.isNotEmpty()) {
+                pendingBatchQueue = emptyList()
+                pausedTargetForGeetest = null
+                runCheckInQueueInternal(queue, firstProof = null)
+                return@launch
+            }
+
+            val missingInfoTargets = allRoles.filter { target ->
+                val key = gameCheckInKey(target.session.sessionKey, target.role.roleKey)
+                val state = states[key]
+                state == null || state.totalSignDays <= 0 || state.todayAwardText.isBlank()
+            }
+            if (missingInfoTargets.isNotEmpty()) {
+                isCheckingInAllFlow.value = true
+                try {
+                    missingInfoTargets.forEachIndexed { index, target ->
+                        if (!isActive) return@launch
+                        val latestSession = passportSessionStore.sessions.value
+                            .firstOrNull { it.sessionKey == target.session.sessionKey } ?: target.session
+                        val key = gameCheckInKey(latestSession.sessionKey, target.role.roleKey)
+                        checkInRemoteClient.fetchGameSignInfo(latestSession, target.role).onSuccess { info ->
+                            info.updatedSession?.let {
+                                passportSessionStore.upsertSession(it, preserveHiddenRoles = true)
+                            }
+                            if (info.isSigned) {
+                                checkInCacheStore.markSigned(
+                                    key = key,
+                                    todayKey = todayKey,
+                                    totalSignDays = info.totalSignDays,
+                                    awardText = info.todayAwardText
+                                )
+                                updateCheckInState(key) {
+                                    CheckInRecordState(
+                                        key = key,
+                                        gameType = target.role.gameType,
+                                        status = CheckInStatus.SIGNED,
+                                        totalSignDays = info.totalSignDays,
+                                        todayAwardText = info.todayAwardText,
+                                        dateKey = todayKey
+                                    )
+                                }
+                            }
+                        }
+                        if (index < missingInfoTargets.lastIndex) {
+                            delay(200L)
+                        }
                     }
+                } finally {
+                    isCheckingInAllFlow.value = false
                 }
             }
+            _events.tryEmit(UiEvent.ShowMessage("今日全部角色均已完成签到"))
         }
-
-        if (queue.isEmpty()) {
-            _events.tryEmit(UiEvent.ShowMessage("今日所有项目均已完成签到"))
-            return
-        }
-        pendingBatchQueue = emptyList()
-        pausedTargetForGeetest = null
-        processCheckInQueue(queue, firstProof = null)
     }
 
     fun runSingleGameBenefitSign(session: SavedPassportSession, role: BoundGameRole) {
@@ -907,19 +930,7 @@ class MainViewModel(
         pendingBatchQueue = emptyList()
         pausedTargetForGeetest = null
         processCheckInQueue(
-            queue = listOf(CheckInTarget.GameBenefit(latestSession, role)),
-            firstProof = null
-        )
-    }
-
-    fun runSingleBbsForumSign(session: SavedPassportSession, gameType: GameType) {
-        if (isCheckingInAllFlow.value || checkInJob?.isActive == true) return
-        val latestSession = passportSessionStore.sessions.value
-            .firstOrNull { it.sessionKey == session.sessionKey } ?: session
-        pendingBatchQueue = emptyList()
-        pausedTargetForGeetest = null
-        processCheckInQueue(
-            queue = listOf(CheckInTarget.BbsForum(latestSession, gameType)),
+            queue = listOf(CheckInTarget(latestSession, role)),
             firstProof = null
         )
     }
@@ -930,76 +941,72 @@ class MainViewModel(
     ) {
         if (queue.isEmpty()) return
         checkInJob = viewModelScope.launch(Dispatchers.IO) {
-            isCheckingInAllFlow.value = true
-            var signedCount = 0
-            var alreadyCount = 0
-            var failedCount = 0
-            var lastSummary = ""
-            var pausedForGeetest = false
-            try {
-                for (index in queue.indices) {
-                    if (!isActive) break
-                    val rawTarget = queue[index]
-                    val target = when (rawTarget) {
-                        is CheckInTarget.GameBenefit -> {
-                            val latest = passportSessionStore.sessions.value
-                                .firstOrNull { it.sessionKey == rawTarget.session.sessionKey }
-                                ?: rawTarget.session
-                            rawTarget.copy(session = latest)
-                        }
+            runCheckInQueueInternal(queue, firstProof)
+        }
+    }
 
-                        is CheckInTarget.BbsForum -> {
-                            val latest = passportSessionStore.sessions.value
-                                .firstOrNull { it.sessionKey == rawTarget.session.sessionKey }
-                                ?: rawTarget.session
-                            rawTarget.copy(session = latest)
-                        }
+    private suspend fun runCheckInQueueInternal(
+        queue: List<CheckInTarget>,
+        firstProof: GeetestProof?
+    ) {
+        isCheckingInAllFlow.value = true
+        var signedCount = 0
+        var alreadyCount = 0
+        var failedCount = 0
+        var lastSummary = ""
+        var pausedForGeetest = false
+        try {
+            for (index in queue.indices) {
+                if (!kotlin.coroutines.coroutineContext.isActive) break
+                val rawTarget = queue[index]
+                val latest = passportSessionStore.sessions.value
+                    .firstOrNull { it.sessionKey == rawTarget.session.sessionKey }
+                    ?: rawTarget.session
+                val target = rawTarget.copy(session = latest)
+                val proofForItem = if (index == 0) firstProof else null
+                when (val result = executeSingleCheckIn(target, proofForItem)) {
+                    is SingleCheckInResult.Signed -> {
+                        signedCount += 1
+                        lastSummary = result.summary
                     }
-                    val proofForItem = if (index == 0) firstProof else null
-                    when (val result = executeSingleCheckIn(target, proofForItem)) {
-                        is SingleCheckInResult.Signed -> {
-                            signedCount += 1
-                            lastSummary = result.summary
-                        }
 
-                        is SingleCheckInResult.AlreadySigned -> {
-                            alreadyCount += 1
-                            lastSummary = result.summary
-                        }
-
-                        is SingleCheckInResult.NeedGeetest -> {
-                            pendingBatchQueue = queue.drop(index + 1)
-                            pausedTargetForGeetest = target
-                            pendingGeetestChallengeFlow.value = result.request
-                            pausedForGeetest = true
-                            break
-                        }
-
-                        is SingleCheckInResult.Failed -> {
-                            failedCount += 1
-                            lastSummary = result.message
-                        }
+                    is SingleCheckInResult.AlreadySigned -> {
+                        alreadyCount += 1
+                        lastSummary = result.summary
                     }
-                    if (index < queue.lastIndex) {
-                        delay(350L)
+
+                    is SingleCheckInResult.NeedGeetest -> {
+                        pendingBatchQueue = queue.drop(index + 1)
+                        pausedTargetForGeetest = target
+                        pendingGeetestChallengeFlow.value = result.request
+                        pausedForGeetest = true
+                        break
+                    }
+
+                    is SingleCheckInResult.Failed -> {
+                        failedCount += 1
+                        lastSummary = result.message
                     }
                 }
-            } finally {
-                isCheckingInAllFlow.value = false
-            }
-
-            if (!pausedForGeetest) {
-                val toast = if (queue.size == 1 && lastSummary.isNotBlank()) {
-                    lastSummary
-                } else {
-                    buildString {
-                        append("签到完成：成功 $signedCount 项")
-                        if (alreadyCount > 0) append("，已签 $alreadyCount 项")
-                        if (failedCount > 0) append("，失败 $failedCount 项")
-                    }
+                if (index < queue.lastIndex) {
+                    delay(350L)
                 }
-                _events.tryEmit(UiEvent.ShowMessage(toast))
             }
+        } finally {
+            isCheckingInAllFlow.value = false
+        }
+
+        if (!pausedForGeetest) {
+            val toast = if (queue.size == 1 && lastSummary.isNotBlank()) {
+                lastSummary
+            } else {
+                buildString {
+                    append("签到完成：成功 $signedCount 项")
+                    if (alreadyCount > 0) append("，已签 $alreadyCount 项")
+                    if (failedCount > 0) append("，失败 $failedCount 项")
+                }
+            }
+            _events.tryEmit(UiEvent.ShowMessage(toast))
         }
     }
 
@@ -1008,240 +1015,113 @@ class MainViewModel(
         proof: GeetestProof?
     ): SingleCheckInResult {
         val todayKey = CheckInCacheStore.todayBeijingDateKey()
-        return when (target) {
-            is CheckInTarget.GameBenefit -> {
-                val key = gameCheckInKey(target.session.sessionKey, target.role.roleKey)
-                updateCheckInState(key) { prev ->
-                    (prev ?: CheckInRecordState(
+        val key = gameCheckInKey(target.session.sessionKey, target.role.roleKey)
+        updateCheckInState(key) { prev ->
+            (prev ?: CheckInRecordState(
+                key = key,
+                gameType = target.role.gameType
+            )).copy(isRunning = true, message = "")
+        }
+        return when (val outcome = checkInRemoteClient.performGameBenefitSign(target.session, target.role, proof)) {
+            is GameSignOutcome.Signed -> {
+                outcome.updatedSession?.let {
+                    passportSessionStore.upsertSession(it, preserveHiddenRoles = true)
+                }
+                checkInCacheStore.markSigned(
+                    key = key,
+                    todayKey = todayKey,
+                    totalSignDays = outcome.totalSignDays,
+                    awardText = outcome.awardText
+                )
+                updateCheckInState(key) {
+                    CheckInRecordState(
                         key = key,
-                        kind = CheckInKind.GAME_BENEFIT,
-                        gameType = target.role.gameType
-                    )).copy(isRunning = true, message = "")
+                        gameType = target.role.gameType,
+                        status = CheckInStatus.SIGNED,
+                        isRunning = false,
+                        totalSignDays = outcome.totalSignDays,
+                        todayAwardText = outcome.awardText,
+                        dateKey = todayKey
+                    )
                 }
-                when (val outcome = checkInRemoteClient.performGameBenefitSign(target.session, target.role, proof)) {
-                    is GameSignOutcome.Signed -> {
-                        outcome.updatedSession?.let {
-                            passportSessionStore.upsertSession(it, preserveHiddenRoles = true)
-                        }
-                        checkInCacheStore.markSigned(
-                            key = key,
-                            todayKey = todayKey,
-                            totalSignDays = outcome.totalSignDays,
-                            awardText = outcome.awardText
-                        )
-                        updateCheckInState(key) {
-                            CheckInRecordState(
-                                key = key,
-                                kind = CheckInKind.GAME_BENEFIT,
-                                gameType = target.role.gameType,
-                                status = CheckInStatus.SIGNED,
-                                isRunning = false,
-                                totalSignDays = outcome.totalSignDays,
-                                todayAwardText = outcome.awardText,
-                                dateKey = todayKey
-                            )
-                        }
-                        val label = "${target.role.gameType.shortName} · ${target.role.displayName}"
-                        val summary = if (outcome.awardText.isNotBlank()) {
-                            "$label 签到成功（${outcome.awardText}）"
-                        } else {
-                            "$label 签到成功"
-                        }
-                        SingleCheckInResult.Signed(summary)
-                    }
-
-                    is GameSignOutcome.AlreadySigned -> {
-                        outcome.updatedSession?.let {
-                            passportSessionStore.upsertSession(it, preserveHiddenRoles = true)
-                        }
-                        checkInCacheStore.markSigned(
-                            key = key,
-                            todayKey = todayKey,
-                            totalSignDays = outcome.totalSignDays,
-                            awardText = outcome.awardText
-                        )
-                        updateCheckInState(key) {
-                            CheckInRecordState(
-                                key = key,
-                                kind = CheckInKind.GAME_BENEFIT,
-                                gameType = target.role.gameType,
-                                status = CheckInStatus.SIGNED,
-                                isRunning = false,
-                                totalSignDays = outcome.totalSignDays,
-                                todayAwardText = outcome.awardText,
-                                dateKey = todayKey
-                            )
-                        }
-                        SingleCheckInResult.AlreadySigned(
-                            "${target.role.gameType.shortName} · ${target.role.displayName} 今日已签到"
-                        )
-                    }
-
-                    is GameSignOutcome.NeedGeetest -> {
-                        outcome.updatedSession?.let {
-                            passportSessionStore.upsertSession(it, preserveHiddenRoles = true)
-                        }
-                        updateCheckInState(key) { prev ->
-                            (prev ?: CheckInRecordState(
-                                key = key,
-                                kind = CheckInKind.GAME_BENEFIT,
-                                gameType = target.role.gameType
-                            )).copy(
-                                status = CheckInStatus.NEED_VERIFY,
-                                isRunning = false,
-                                message = "需要完成人机验证",
-                                dateKey = todayKey
-                            )
-                        }
-                        SingleCheckInResult.NeedGeetest(
-                            GeetestChallengeRequest(
-                                targetKey = key,
-                                title = "${target.role.gameType.shortName} · 游戏福利安全验证",
-                                subtitle = "${target.role.displayName} (UID ${target.role.gameUid}) 触发人机验证，完成后自动继续签到",
-                                gt = outcome.gt,
-                                challenge = outcome.challenge,
-                                isBbsVerification = false,
-                                fallbackWebUrl = outcome.fallbackWebUrl,
-                                sessionKey = target.session.sessionKey,
-                                gameType = target.role.gameType,
-                                roleKey = target.role.roleKey
-                            )
-                        )
-                    }
-
-                    is GameSignOutcome.Failed -> {
-                        updateCheckInState(key) { prev ->
-                            (prev ?: CheckInRecordState(
-                                key = key,
-                                kind = CheckInKind.GAME_BENEFIT,
-                                gameType = target.role.gameType
-                            )).copy(
-                                status = CheckInStatus.ERROR,
-                                isRunning = false,
-                                message = outcome.message,
-                                dateKey = todayKey
-                            )
-                        }
-                        SingleCheckInResult.Failed(outcome.message)
-                    }
+                val label = "${target.role.gameType.shortName} · ${target.role.displayName}"
+                val summary = if (outcome.awardText.isNotBlank()) {
+                    "$label 签到成功（${outcome.awardText}）"
+                } else {
+                    "$label 签到成功"
                 }
+                SingleCheckInResult.Signed(summary)
             }
 
-            is CheckInTarget.BbsForum -> {
-                val key = bbsCheckInKey(target.session.sessionKey, target.gameType)
+            is GameSignOutcome.AlreadySigned -> {
+                outcome.updatedSession?.let {
+                    passportSessionStore.upsertSession(it, preserveHiddenRoles = true)
+                }
+                checkInCacheStore.markSigned(
+                    key = key,
+                    todayKey = todayKey,
+                    totalSignDays = outcome.totalSignDays,
+                    awardText = outcome.awardText
+                )
+                updateCheckInState(key) {
+                    CheckInRecordState(
+                        key = key,
+                        gameType = target.role.gameType,
+                        status = CheckInStatus.SIGNED,
+                        isRunning = false,
+                        totalSignDays = outcome.totalSignDays,
+                        todayAwardText = outcome.awardText,
+                        dateKey = todayKey
+                    )
+                }
+                SingleCheckInResult.AlreadySigned(
+                    "${target.role.gameType.shortName} · ${target.role.displayName} 今日已签到"
+                )
+            }
+
+            is GameSignOutcome.NeedGeetest -> {
+                outcome.updatedSession?.let {
+                    passportSessionStore.upsertSession(it, preserveHiddenRoles = true)
+                }
                 updateCheckInState(key) { prev ->
                     (prev ?: CheckInRecordState(
                         key = key,
-                        kind = CheckInKind.BBS_FORUM,
-                        gameType = target.gameType
-                    )).copy(isRunning = true, message = "")
+                        gameType = target.role.gameType
+                    )).copy(
+                        status = CheckInStatus.NEED_VERIFY,
+                        isRunning = false,
+                        message = "需要完成人机验证",
+                        dateKey = todayKey
+                    )
                 }
-                when (val outcome = checkInRemoteClient.performBbsForumSign(target.session, target.gameType, proof)) {
-                    is BbsSignOutcome.Signed -> {
-                        val awardText = if (outcome.points > 0) "+${outcome.points} 米游币" else "今日已打卡"
-                        checkInCacheStore.markSigned(
-                            key = key,
-                            todayKey = todayKey,
-                            totalSignDays = 0,
-                            awardText = awardText
-                        )
-                        updateCheckInState(key) {
-                            CheckInRecordState(
-                                key = key,
-                                kind = CheckInKind.BBS_FORUM,
-                                gameType = target.gameType,
-                                status = CheckInStatus.SIGNED,
-                                isRunning = false,
-                                todayAwardText = awardText,
-                                dateKey = todayKey
-                            )
-                        }
-                        SingleCheckInResult.Signed("${target.gameType.shortName}讨论区打卡成功（$awardText）")
-                    }
+                SingleCheckInResult.NeedGeetest(
+                    GeetestChallengeRequest(
+                        targetKey = key,
+                        title = "${target.role.gameType.shortName} · 游戏福利安全验证",
+                        subtitle = "${target.role.displayName} (UID ${target.role.gameUid}) 触发人机验证，完成后自动继续签到",
+                        gt = outcome.gt,
+                        challenge = outcome.challenge,
+                        fallbackWebUrl = outcome.fallbackWebUrl,
+                        sessionKey = target.session.sessionKey,
+                        gameType = target.role.gameType,
+                        roleKey = target.role.roleKey
+                    )
+                )
+            }
 
-                    BbsSignOutcome.AlreadySigned -> {
-                        checkInCacheStore.markSigned(
-                            key = key,
-                            todayKey = todayKey,
-                            totalSignDays = 0,
-                            awardText = "今日已打卡"
-                        )
-                        updateCheckInState(key) {
-                            CheckInRecordState(
-                                key = key,
-                                kind = CheckInKind.BBS_FORUM,
-                                gameType = target.gameType,
-                                status = CheckInStatus.SIGNED,
-                                isRunning = false,
-                                todayAwardText = "今日已打卡",
-                                dateKey = todayKey
-                            )
-                        }
-                        SingleCheckInResult.AlreadySigned("${target.gameType.shortName}讨论区今日已打卡")
-                    }
-
-                    BbsSignOutcome.NeedCreateVerification -> {
-                        val msg = "触发安全验证 (1034)，请重试"
-                        updateCheckInState(key) { prev ->
-                            (prev ?: CheckInRecordState(
-                                key = key,
-                                kind = CheckInKind.BBS_FORUM,
-                                gameType = target.gameType
-                            )).copy(
-                                status = CheckInStatus.NEED_VERIFY,
-                                isRunning = false,
-                                message = msg,
-                                dateKey = todayKey
-                            )
-                        }
-                        SingleCheckInResult.Failed(msg)
-                    }
-
-                    is BbsSignOutcome.NeedGeetest -> {
-                        updateCheckInState(key) { prev ->
-                            (prev ?: CheckInRecordState(
-                                key = key,
-                                kind = CheckInKind.BBS_FORUM,
-                                gameType = target.gameType
-                            )).copy(
-                                status = CheckInStatus.NEED_VERIFY,
-                                isRunning = false,
-                                message = "需要完成人机验证",
-                                dateKey = todayKey
-                            )
-                        }
-                        SingleCheckInResult.NeedGeetest(
-                            GeetestChallengeRequest(
-                                targetKey = key,
-                                title = "${target.gameType.shortName} · 米游社社区打卡验证",
-                                subtitle = "完成人机验证后将自动完成 ${target.gameType.shortName} 讨论区打卡",
-                                gt = outcome.gt,
-                                challenge = outcome.challenge,
-                                isBbsVerification = true,
-                                fallbackWebUrl = "https://www.miyoushe.com/",
-                                sessionKey = target.session.sessionKey,
-                                gameType = target.gameType,
-                                roleKey = null
-                            )
-                        )
-                    }
-
-                    is BbsSignOutcome.Failed -> {
-                        updateCheckInState(key) { prev ->
-                            (prev ?: CheckInRecordState(
-                                key = key,
-                                kind = CheckInKind.BBS_FORUM,
-                                gameType = target.gameType
-                            )).copy(
-                                status = CheckInStatus.ERROR,
-                                isRunning = false,
-                                message = outcome.message,
-                                dateKey = todayKey
-                            )
-                        }
-                        SingleCheckInResult.Failed(outcome.message)
-                    }
+            is GameSignOutcome.Failed -> {
+                updateCheckInState(key) { prev ->
+                    (prev ?: CheckInRecordState(
+                        key = key,
+                        gameType = target.role.gameType
+                    )).copy(
+                        status = CheckInStatus.ERROR,
+                        isRunning = false,
+                        message = outcome.message,
+                        dateKey = todayKey
+                    )
                 }
+                SingleCheckInResult.Failed(outcome.message)
             }
         }
     }
@@ -1263,21 +1143,9 @@ class MainViewModel(
         isCheckingInAllFlow.value = false
         if (paused != null) {
             val todayKey = CheckInCacheStore.todayBeijingDateKey()
-            val (key, kind, gameType) = when (paused) {
-                is CheckInTarget.GameBenefit -> Triple(
-                    gameCheckInKey(paused.session.sessionKey, paused.role.roleKey),
-                    CheckInKind.GAME_BENEFIT,
-                    paused.role.gameType
-                )
-
-                is CheckInTarget.BbsForum -> Triple(
-                    bbsCheckInKey(paused.session.sessionKey, paused.gameType),
-                    CheckInKind.BBS_FORUM,
-                    paused.gameType
-                )
-            }
+            val key = gameCheckInKey(paused.session.sessionKey, paused.role.roleKey)
             updateCheckInState(key) { prev ->
-                (prev ?: CheckInRecordState(key = key, kind = kind, gameType = gameType)).copy(
+                (prev ?: CheckInRecordState(key = key, gameType = paused.role.gameType)).copy(
                     status = CheckInStatus.NEED_VERIFY,
                     isRunning = false,
                     message = "已取消验证，点击可重新验证",
@@ -1939,8 +1807,5 @@ class MainViewModel(
 
         private fun gameCheckInKey(sessionKey: String, roleKey: String): String =
             "game::$sessionKey::$roleKey"
-
-        private fun bbsCheckInKey(sessionKey: String, gameType: GameType): String =
-            "bbs::$sessionKey::${gameType.code}"
     }
 }

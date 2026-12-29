@@ -41,8 +41,7 @@ private data class CheckInCacheSnapshot(
 
 /**
  * Natural-day (Beijing time, UTC+8) local cache of completed Game Benefit
- * and Miyoushe BBS Forum check-ins so the app avoids redundant network calls
- * on the same day.
+ * check-ins so the app avoids redundant network calls on the same day.
  */
 class CheckInCacheStore(
     private val storage: KeyValuePrefs

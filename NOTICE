@@ -90,9 +90,7 @@ Test-only dependency:
   https://github.com/Ljzd-PRO/nonebot-plugin-mystool
   Reference for CN Honkai: Star Rail widget endpoint
   (/game_record/app/hkrpg/aapi/widget) headers and DS2 signing in
-  app/src/main/java/com/hoyogacha/app/data/remote/DailyNoteRemoteClient.kt,
-  and CN Miyoushe BBS forum check-in & Geetest verification APIs in
-  app/src/main/java/com/hoyogacha/app/data/remote/CheckInRemoteClient.kt.
+  app/src/main/java/com/hoyogacha/app/data/remote/DailyNoteRemoteClient.kt.
 
 - AUTO-MAS-Project/AUTO-MAS (AGPL-3.0)
   https://github.com/AUTO-MAS-Project/AUTO-MAS
@@ -135,7 +133,6 @@ Test-only dependency:
   https://api-takumi-record.mihoyo.com
   https://public-data-api.mihoyo.com
   https://act-nap-api.mihoyo.com
-  https://bbs-api.miyoushe.com
   https://sg-act-public-api.hoyolab.com
   https://sg-hk4e-api.hoyolab.com
   https://sg-public-api.hoyolab.com

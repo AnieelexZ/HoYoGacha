@@ -57,14 +57,6 @@ sealed interface GameSignOutcome {
     data class Failed(val message: String) : GameSignOutcome
 }
 
-sealed interface BbsSignOutcome {
-    data class Signed(val points: Int) : BbsSignOutcome
-    data object AlreadySigned : BbsSignOutcome
-    data object NeedCreateVerification : BbsSignOutcome
-    data class NeedGeetest(val gt: String, val challenge: String) : BbsSignOutcome
-    data class Failed(val message: String) : BbsSignOutcome
-}
-
 internal data class GameSignEndpoint(
     val baseUrl: String,
     val actId: String,
@@ -75,13 +67,11 @@ internal data class GameSignEndpoint(
 )
 
 /**
- * Handles Miyoushe (CN) and HoYoLAB (OS) Game Benefit check-ins and CN Miyoushe
- * Community Forum (讨论区) daily sign-in ONLY. Intentionally excludes all post-read,
- * upvote, share, or automated CAPTCHA-solving endpoints.
+ * Handles Miyoushe (CN) and HoYoLAB (OS) Game Benefit daily check-ins ONLY.
+ * Intentionally excludes community forum tasks and any automated CAPTCHA-solving endpoints.
  *
- * Routes, salts, and verification contract referenced from:
+ * Routes and signing salt referenced from:
  * - seriaati/genshin.py (MIT License): https://github.com/seriaati/genshin.py
- * - Ljzd-PRO/nonebot-plugin-mystool (MIT License): https://github.com/Ljzd-PRO/nonebot-plugin-mystool
  */
 class CheckInRemoteClient(
     private val passportRemoteClient: PassportRemoteClient,
@@ -226,140 +216,6 @@ class CheckInRemoteClient(
             }
         } catch (e: Exception) {
             GameSignOutcome.Failed(e.message ?: "游戏签到请求失败")
-        }
-    }
-
-    suspend fun performBbsForumSign(
-        session: SavedPassportSession,
-        gameType: GameType,
-        proof: GeetestProof? = null
-    ): BbsSignOutcome = withContext(Dispatchers.IO) {
-        if (session.region != PassportRegion.CN_MIYOUSHE) {
-            return@withContext BbsSignOutcome.Failed("仅国服米游社支持社区讨论区打卡")
-        }
-        val cookie = passportRemoteClient.buildCnStokenCookieHeader(session)
-        if (cookie.isBlank() || session.stoken.isBlank()) {
-            return@withContext BbsSignOutcome.Failed("缺少米游社 SToken，请前往「同步」页重新扫码登录")
-        }
-        try {
-            val deviceFp = dailyNoteRemoteClient.getCachedDeviceFpOrEmpty(session.region, session.deviceId)
-            if (proof != null) {
-                val verifyResult = verifyBbsVerification(session, cookie, deviceFp, proof)
-                if (verifyResult != null) {
-                    return@withContext BbsSignOutcome.Failed(verifyResult)
-                }
-            }
-
-            val bodyJson = buildJsonObject {
-                put("gids", bbsGidsForGame(gameType))
-            }.toString()
-
-            val reqBuilder = Request.Builder()
-                .url("https://bbs-api.miyoushe.com/apihub/app/api/signIn")
-                .header("Accept", "application/json")
-                .header("Cookie", cookie)
-                .header("DS", passportRemoteClient.createDs2(PassportRemoteClient.CN_X6_SALT, body = bodyJson))
-                .header("Referer", "https://app.mihoyo.com")
-                .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
-                .header("x-rpc-channel", "miyousheluodi")
-                .header("x-rpc-client_type", "2")
-                .header("x-rpc-device_id", session.deviceId)
-                .header("User-Agent", PassportRemoteClient.CN_UA)
-                .post(bodyJson.toRequestBody(jsonMediaType))
-            if (deviceFp.isNotBlank()) {
-                reqBuilder.header("x-rpc-device_fp", deviceFp)
-            }
-            dailyNoteRemoteClient.addAndroidDeviceHeaders(reqBuilder)
-
-            val root = executeJson(reqBuilder.build())
-            when (val parsed = parseBbsSignResponse(root)) {
-                BbsSignOutcome.NeedCreateVerification -> {
-                    createBbsVerification(session, cookie, deviceFp)
-                }
-
-                else -> parsed
-            }
-        } catch (e: Exception) {
-            BbsSignOutcome.Failed(e.message ?: "社区打卡失败，请稍后重试")
-        }
-    }
-
-    private fun createBbsVerification(
-        session: SavedPassportSession,
-        cookie: String,
-        deviceFp: String
-    ): BbsSignOutcome {
-        val reqBuilder = Request.Builder()
-            .url("https://bbs-api.miyoushe.com/misc/api/createVerification?is_high=true")
-            .header("Accept", "*/*")
-            .header("Cookie", cookie)
-            .header("DS", passportRemoteClient.createDs1(PassportRemoteClient.CN_BBS_VERIFY_SALT))
-            .header("Referer", "https://app.mihoyo.com")
-            .header("x-rpc-verify_key", BBS_VERIFY_KEY)
-            .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
-            .header("x-rpc-channel", "miyousheluodi")
-            .header("x-rpc-client_type", "2")
-            .header("x-rpc-device_id", session.deviceId)
-            .header("User-Agent", PassportRemoteClient.CN_UA)
-            .get()
-        if (deviceFp.isNotBlank()) {
-            reqBuilder.header("x-rpc-device_fp", deviceFp)
-        }
-        dailyNoteRemoteClient.addAndroidDeviceHeaders(reqBuilder)
-
-        val root = executeJson(reqBuilder.build())
-        val retcode = root["retcode"]?.jsonPrimitive?.intOrNull ?: -1
-        if (retcode != 0) {
-            val msg = root["message"]?.jsonPrimitive?.contentOrNull ?: "创建验证任务失败"
-            return BbsSignOutcome.Failed("$msg ($retcode)")
-        }
-        val data = root["data"]?.jsonObject
-        val gt = data?.get("gt")?.jsonPrimitive?.contentOrNull.orEmpty()
-        val challenge = data?.get("challenge")?.jsonPrimitive?.contentOrNull.orEmpty()
-        return if (gt.isNotBlank() && challenge.isNotBlank()) {
-            BbsSignOutcome.NeedGeetest(gt = gt, challenge = challenge)
-        } else {
-            BbsSignOutcome.Failed("触发安全验证 (1034)，未能获取验证参数")
-        }
-    }
-
-    private fun verifyBbsVerification(
-        session: SavedPassportSession,
-        cookie: String,
-        deviceFp: String,
-        proof: GeetestProof
-    ): String? {
-        val bodyJson = buildJsonObject {
-            put("geetest_challenge", proof.challenge)
-            put("geetest_validate", proof.validate)
-            put("geetest_seccode", proof.seccode)
-        }.toString()
-
-        val reqBuilder = Request.Builder()
-            .url("https://bbs-api.miyoushe.com/misc/api/verifyVerification")
-            .header("Accept", "*/*")
-            .header("Cookie", cookie)
-            .header("DS", passportRemoteClient.createDs1(PassportRemoteClient.CN_BBS_VERIFY_SALT))
-            .header("Referer", "https://app.mihoyo.com")
-            .header("x-rpc-verify_key", BBS_VERIFY_KEY)
-            .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
-            .header("x-rpc-channel", "miyousheluodi")
-            .header("x-rpc-client_type", "2")
-            .header("x-rpc-device_id", session.deviceId)
-            .header("User-Agent", PassportRemoteClient.CN_UA)
-            .post(bodyJson.toRequestBody(jsonMediaType))
-        if (deviceFp.isNotBlank()) {
-            reqBuilder.header("x-rpc-device_fp", deviceFp)
-        }
-        dailyNoteRemoteClient.addAndroidDeviceHeaders(reqBuilder)
-
-        val root = executeJson(reqBuilder.build())
-        val retcode = root["retcode"]?.jsonPrimitive?.intOrNull ?: -1
-        return if (retcode == 0) {
-            null
-        } else {
-            val msg = root["message"]?.jsonPrimitive?.contentOrNull ?: "人机验证校验失败"
-            "$msg ($retcode)"
         }
     }
 
@@ -508,14 +364,6 @@ class CheckInRemoteClient(
     }
 
     companion object {
-        private const val BBS_VERIFY_KEY = "bll8iq97cem8"
-
-        internal fun bbsGidsForGame(game: GameType): String = when (game) {
-            GameType.GENSHIN -> "2"
-            GameType.STAR_RAIL -> "6"
-            GameType.ZZZ -> "8"
-        }
-
         internal fun gameSignEndpoints(region: PassportRegion, game: GameType): GameSignEndpoint =
             when (region) {
                 PassportRegion.CN_MIYOUSHE -> when (game) {
@@ -611,27 +459,6 @@ class CheckInRemoteClient(
 
                 else -> GameSignOutcome.Failed(
                     if (message.isNotBlank()) "$message ($retcode)" else "签到失败 ($retcode)"
-                )
-            }
-        }
-
-        internal fun parseBbsSignResponse(root: JsonObject): BbsSignOutcome {
-            val retcode = root["retcode"]?.jsonPrimitive?.intOrNull ?: -1
-            val message = root["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            return when (retcode) {
-                0 -> {
-                    val points = (root["data"] as? JsonObject)
-                        ?.get("points")
-                        ?.jsonPrimitive
-                        ?.intOrNull ?: 0
-                    BbsSignOutcome.Signed(points = points)
-                }
-
-                1008 -> BbsSignOutcome.AlreadySigned
-                1034 -> BbsSignOutcome.NeedCreateVerification
-                -100, 10001 -> BbsSignOutcome.Failed("米游社登录态已失效，请前往「同步」页重新扫码登录")
-                else -> BbsSignOutcome.Failed(
-                    if (message.isNotBlank()) "$message ($retcode)" else "社区打卡失败 ($retcode)"
                 )
             }
         }
