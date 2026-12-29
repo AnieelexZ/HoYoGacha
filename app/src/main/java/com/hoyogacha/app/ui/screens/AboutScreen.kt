@@ -235,7 +235,7 @@ fun AboutScreen(
                     color = MiuixTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "• UI 组件：compose-miuix-ui/miuix（Apache-2.0）、Material Icons（Apache-2.0）\n• 规范与规则：UIGF-org、Scighost/Starward（MIT）\n• 图标数据源（运行时拉取）：Enka.Network、Mar-7th/StarRailRes（AGPL-3.0）、Project Amber（gi.yatta.moe）、Hakush.in、米游社观测枢",
+                    text = "• UI 组件：compose-miuix-ui/miuix（Apache-2.0）、Material Icons（Apache-2.0）\n• 规范与规则：UIGF-org、Scighost/Starward（MIT）\n• 图标数据源（运行时拉取）：Enka.Network、Mar-7th/StarRailRes（AGPL-3.0）、ZZZure/ZZZ-Plugin（AGPL-3.0）、Project Amber（gi.yatta.moe）、Hakush.in、米游社观测枢",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )

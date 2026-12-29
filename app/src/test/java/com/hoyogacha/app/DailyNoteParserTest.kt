@@ -110,9 +110,7 @@ class DailyNoteParserTest {
         assertEquals("本周 5/5", weekly.subValue)
         assertEquals(DailyNoteItemTone.POSITIVE, weekly.tone)
 
-        val transformer = note.metrics.first { it.label == "参量质变仪" }
-        assertEquals("已就绪", transformer.value)
-        assertEquals(DailyNoteItemTone.WARNING, transformer.tone)
+        assertTrue(note.metrics.none { it.label == "参量质变仪" })
     }
 
     @Test
@@ -258,5 +256,18 @@ class DailyNoteParserTest {
                 zoneId = shanghaiZone
             )
         )
+    }
+
+    @Test
+    fun riskVerifyRetcodesAndErrorMapping_handles10035And1034() {
+        assertTrue(DailyNoteRemoteClient.isRiskVerifyRetcode(10035))
+        assertTrue(DailyNoteRemoteClient.isRiskVerifyRetcode(1034))
+        assertTrue(DailyNoteRemoteClient.isRiskVerifyRetcode(10041))
+        assertTrue(DailyNoteRemoteClient.isRiskVerifyRetcode(5003))
+        assertFalse(DailyNoteRemoteClient.isRiskVerifyRetcode(0))
+
+        val message = DailyNoteRemoteClient.mapErrorMessage(10035, "verify")
+        assertTrue(message.contains("10035"))
+        assertTrue(message.contains("安全验证"))
     }
 }

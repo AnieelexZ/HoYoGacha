@@ -1,6 +1,5 @@
 package com.hoyogacha.app.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -32,17 +31,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.hoyogacha.app.data.local.BoundGameRole
 import com.hoyogacha.app.data.local.GachaAccountEntity
 import com.hoyogacha.app.data.local.SavedPassportSession
@@ -385,13 +385,16 @@ private fun RoleDailyNoteCard(
         RoleDailyNoteState.Idle -> null
     }
     val errorMessage = (noteState as? RoleDailyNoteState.Error)?.message
+    val relativeUpdateText = remember(displayNote?.fetchedAtMillis, noteState) {
+        displayNote?.let { "更新于 ${formatRelativeUpdateTime(it.fetchedAtMillis)}" }
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(16.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Card header: game badge + role name + level + UID/server + refresh icon
+            // Card header: game badge + role name + update time / server + level + UID + refresh icon
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -414,10 +417,10 @@ private fun RoleDailyNoteCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (role.level > 0) {
+                        if (relativeUpdateText != null) {
                             Text(
-                                text = "Lv.${role.level}",
-                                style = MiuixTheme.textStyles.footnote2,
+                                text = relativeUpdateText,
+                                fontSize = 11.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 maxLines = 1
                             )
@@ -427,8 +430,15 @@ private fun RoleDailyNoteCard(
                         text = buildString {
                             val regionLabel = role.regionName.ifBlank { session.region.badgeLabel }
                             append(regionLabel)
+                            if (role.level > 0) {
+                                append(" · Lv.")
+                                append(role.level)
+                            }
                             append(" · UID ")
                             append(role.gameUid)
+                            if (displayNote?.fromWidgetFallback == true) {
+                                append(" · 小组件")
+                            }
                         },
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -498,22 +508,6 @@ private fun RoleDailyNoteCard(
                         color = GachaColors.UnluckyCoral
                     )
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                val relativeTime = remember(displayNote.fetchedAtMillis, noteState) {
-                    formatRelativeUpdateTime(displayNote.fetchedAtMillis)
-                }
-                Text(
-                    text = buildString {
-                        append("更新于 ")
-                        append(relativeTime)
-                        if (displayNote.fromWidgetFallback) {
-                            append(" · 小组件模式")
-                        }
-                    },
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
             } else if (isLoading) {
                 Text(
                     text = "正在获取实时便笺...",
@@ -549,11 +543,18 @@ private fun StaminaHighlightTile(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
-    val safeMax = note.maxStamina.coerceAtLeast(1)
-    val fraction = (note.currentStamina.toFloat() / safeMax.toFloat()).coerceIn(0f, 1f)
-    val ringColor = if (note.isStaminaFull) GachaColors.NormalAmber else accent
-    val trackColor = accent.copy(alpha = 0.16f)
-    val percentText = "${(fraction * 100f).toInt()}%"
+    val fallbackColor = if (note.isStaminaFull) GachaColors.NormalAmber else accent
+    val context = LocalContext.current
+    val iconUrl = staminaIconUrl(note.gameType)
+    val iconSizePx = with(LocalDensity.current) { 42.dp.roundToPx().coerceAtLeast(1) }
+    var loadSucceeded by remember(iconUrl) { mutableStateOf(false) }
+    val imageRequest = remember(context, iconUrl, iconSizePx) {
+        ImageRequest.Builder(context)
+            .data(iconUrl)
+            .size(iconSizePx)
+            .crossfade(false)
+            .build()
+    }
 
     Column(
         modifier = modifier
@@ -564,40 +565,25 @@ private fun StaminaHighlightTile(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(
-            modifier = Modifier.size(54.dp),
+            modifier = Modifier.size(44.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokePx = 5.dp.toPx()
-                val arcSize = Size(size.width - strokePx, size.height - strokePx)
-                val topLeft = Offset(strokePx / 2f, strokePx / 2f)
-                drawArc(
-                    color = trackColor,
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            if (!loadSucceeded) {
+                Text(
+                    text = staminaFallbackBadge(note.gameType),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fallbackColor,
+                    maxLines = 1
                 )
-                if (fraction > 0f) {
-                    drawArc(
-                        color = ringColor,
-                        startAngle = -90f,
-                        sweepAngle = 360f * fraction,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                    )
-                }
             }
-            Text(
-                text = percentText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = ringColor,
-                maxLines = 1
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = note.staminaLabel,
+                contentScale = ContentScale.Fit,
+                onSuccess = { loadSucceeded = true },
+                onError = { loadSucceeded = false },
+                modifier = Modifier.size(42.dp)
             )
         }
 
@@ -650,6 +636,18 @@ private fun StaminaHighlightTile(
             }
         }
     }
+}
+
+private fun staminaIconUrl(game: GameType): String = when (game) {
+    GameType.GENSHIN -> "https://gi.yatta.moe/assets/UI/UI_ItemIcon_210.png"
+    GameType.STAR_RAIL -> "https://cdn.jsdelivr.net/gh/Mar-7th/StarRailRes@master/icon/item/11.png"
+    GameType.ZZZ -> "https://cdn.jsdelivr.net/gh/ZZZure/ZZZ-Plugin@main/resources/note/images/IconStamina.png"
+}
+
+private fun staminaFallbackBadge(game: GameType): String = when (game) {
+    GameType.GENSHIN -> "树脂"
+    GameType.STAR_RAIL -> "开拓"
+    GameType.ZZZ -> "电量"
 }
 
 @Composable

@@ -94,6 +94,12 @@ Test-only dependency:
 - Hakush.in (api.hakush.in)
   Zenless Zone Zero Bangboo metadata and fallback icons fetched at runtime.
 
+- ZZZure/ZZZ-Plugin (AGPL-3.0)
+  https://github.com/ZZZure/ZZZ-Plugin
+  Zenless Zone Zero Battery Charge icon (IconStamina.png) is fetched
+  dynamically by the client device at runtime via jsDelivr CDN. No assets
+  from ZZZ-Plugin are committed to this repository or bundled in the APK.
+
 - UIGF-org (UIGF v4.2 / v4.1 / v4.0, SRGF v1.0 & mihoyo-api-sdk schemas)
   https://uigf.org
 

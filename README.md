@@ -148,6 +148,7 @@ app/src/main/java/com/hoyogacha/app/
 - **标准与规则参考**：[UIGF-org](https://uigf.org)（UIGF v4.2 / v4.1 / v4.0、SRGF v1.0、`mihoyo-api-sdk`）、[`Scighost/Starward`](https://github.com/Scighost/Starward)（MIT，参考时间窗 50/50 规则与实时便笺接口/签名规范）
 - **运行时图标数据源**（均由客户端在运行时动态请求，**不随源码或 APK 分发**）：
   - [`Mar-7th/StarRailRes`](https://github.com/Mar-7th/StarRailRes)（AGPL-3.0，经 jsDelivr 加载）
+  - [`ZZZure/ZZZ-Plugin`](https://github.com/ZZZure/ZZZ-Plugin)（AGPL-3.0，经 jsDelivr 加载绝区零电量图标）
   - [`EnkaNetwork/API-docs`](https://github.com/EnkaNetwork/API-docs) & `enka.network`
   - Project Amber（`gi.yatta.moe`）
   - Hakush.in（`api.hakush.in`）

@@ -9,6 +9,7 @@ import com.hoyogacha.app.model.DailyNoteMetricRow
 import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.model.RoleDailyNote
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -73,6 +74,57 @@ class DailyNoteRemoteClient(
         val fetchedAtMillis: Long
     )
 
+    private data class AndroidDeviceMeta(
+        val brand: String,
+        val manufacturer: String,
+        val model: String,
+        val osVersion: String,
+        val sdkVersion: String
+    )
+
+    private fun resolveDeviceMeta(): AndroidDeviceMeta {
+        val brand = safeBuildField { Build.BRAND } ?: "Xiaomi"
+        val model = safeBuildField { Build.MODEL } ?: "2409BPN61C"
+        val manufacturer = safeBuildField { Build.MANUFACTURER } ?: brand
+        val osVersion = safeBuildField { Build.VERSION.RELEASE } ?: "15"
+        val sdkVersion = try {
+            Build.VERSION.SDK_INT.takeIf { it > 0 }?.toString()
+        } catch (_: Throwable) {
+            null
+        } ?: "35"
+        return AndroidDeviceMeta(
+            brand = brand,
+            manufacturer = manufacturer,
+            model = model,
+            osVersion = osVersion,
+            sdkVersion = sdkVersion
+        )
+    }
+
+    private fun addAndroidDeviceHeaders(reqBuilder: Request.Builder) {
+        val meta = resolveDeviceMeta()
+        val rawName = if (meta.model.startsWith(meta.manufacturer, ignoreCase = false)) {
+            meta.model
+        } else {
+            "${meta.manufacturer} ${meta.model}".trim()
+        }
+        val displayName = if (rawName.isNotEmpty()) {
+            rawName.substring(0, 1).uppercase() + rawName.substring(1)
+        } else {
+            rawName
+        }
+        if (displayName.isNotBlank()) {
+            val encodedName = URLEncoder.encode(displayName, StandardCharsets.UTF_8.name())
+            reqBuilder.header("x-rpc-device_name", encodedName)
+        }
+        if (meta.model.isNotBlank()) {
+            reqBuilder.header("x-rpc-device_model", meta.model)
+        }
+        if (meta.osVersion.isNotBlank()) {
+            reqBuilder.header("x-rpc-sys_version", meta.osVersion)
+        }
+    }
+
     suspend fun fetchRoleDailyNote(
         session: SavedPassportSession,
         role: BoundGameRole,
@@ -104,28 +156,37 @@ class DailyNoteRemoteClient(
                     activeSession = refreshed
                     sessionUpdated = true
                     requestDailyNoteData(activeSession, role, deviceFp)
-                } else if (e.retcode == 1034 && allowWidgetFallback &&
-                    activeSession.region == PassportRegion.CN_MIYOUSHE &&
-                    activeSession.stoken.isNotBlank() &&
-                    (role.gameType == GameType.GENSHIN || role.gameType == GameType.STAR_RAIL)
-                ) {
-                    val widgetData = tryFetchCnWidgetFallback(activeSession, role, deviceFp)
-                    if (widgetData != null) {
-                        val note = parseDailyNote(
-                            gameType = role.gameType,
-                            data = widgetData,
-                            uid = role.gameUid,
-                            nowMillis = System.currentTimeMillis(),
-                            fromWidgetFallback = true
-                        )
-                        return@withContext Result.success(
-                            DailyNoteFetchOutcome(
-                                note = note,
-                                updatedSession = if (sessionUpdated) activeSession else null
+                } else if (isRiskVerifyRetcode(e.retcode)) {
+                    if (allowWidgetFallback &&
+                        activeSession.region == PassportRegion.CN_MIYOUSHE &&
+                        activeSession.stoken.isNotBlank() &&
+                        (role.gameType == GameType.GENSHIN || role.gameType == GameType.STAR_RAIL)
+                    ) {
+                        val widgetData = tryFetchCnWidgetFallback(activeSession, role, deviceFp)
+                        if (widgetData != null) {
+                            val note = parseDailyNote(
+                                gameType = role.gameType,
+                                data = widgetData,
+                                uid = role.gameUid,
+                                nowMillis = System.currentTimeMillis(),
+                                fromWidgetFallback = true
                             )
-                        )
+                            return@withContext Result.success(
+                                DailyNoteFetchOutcome(
+                                    note = note,
+                                    updatedSession = if (sessionUpdated) activeSession else null
+                                )
+                            )
+                        }
                     }
-                    throw e
+                    if (e.retcode == 10035) {
+                        deviceFpCache.remove(activeSession.region)
+                        delay(600L)
+                        val freshFp = getCachedDeviceFpOrEmpty(activeSession.region, activeSession.deviceId)
+                        requestDailyNoteData(activeSession, role, freshFp)
+                    } else {
+                        throw e
+                    }
                 } else {
                     throw e
                 }
@@ -175,6 +236,7 @@ class DailyNoteRemoteClient(
         if (deviceFp.isNotBlank()) {
             reqBuilder.header("x-rpc-device_fp", deviceFp)
         }
+        addAndroidDeviceHeaders(reqBuilder)
 
         when (role.gameType) {
             GameType.GENSHIN -> {
@@ -257,28 +319,48 @@ class DailyNoteRemoteClient(
         role: BoundGameRole,
         deviceFp: String
     ): JsonObject? {
-        val url = when (role.gameType) {
-            GameType.GENSHIN -> "https://api-takumi-record.mihoyo.com/game_record/genshin/aapi/widget/v2"
-            GameType.STAR_RAIL -> "https://api-takumi-record.mihoyo.com/game_record/app/hkrpg/aapi/widget"
-            GameType.ZZZ -> return null
-        }
         val cookie = passportRemoteClient.buildCnStokenCookieHeader(session)
         if (cookie.isBlank()) return null
 
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("Cookie", cookie)
-            .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X6_SALT, url))
-            .header("Referer", "https://app.mihoyo.com/")
-            .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
-            .header("x-rpc-client_type", "2")
-            .header("x-rpc-channel", "miyousheluodi")
-            .header("x-rpc-device_id", session.deviceId)
-            .header("User-Agent", PassportRemoteClient.CN_UA)
+        val reqBuilder = when (role.gameType) {
+            GameType.GENSHIN -> {
+                val url = "https://api-takumi-record.mihoyo.com/game_record/genshin/aapi/widget/v2"
+                Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("Cookie", cookie)
+                    .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X6_SALT, url))
+                    .header("Referer", "https://app.mihoyo.com/")
+                    .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
+                    .header("x-rpc-client_type", "2")
+                    .header("x-rpc-channel", "miyousheluodi")
+                    .header("x-rpc-device_id", session.deviceId)
+                    .header("User-Agent", PassportRemoteClient.CN_UA)
+                    .also { builder ->
+                        if (deviceFp.isNotBlank()) {
+                            builder.header("x-rpc-device_fp", deviceFp)
+                        }
+                    }
+            }
 
-        if (deviceFp.isNotBlank()) {
-            reqBuilder.header("x-rpc-device_fp", deviceFp)
+            GameType.STAR_RAIL -> {
+                val url = "https://api-takumi-record.mihoyo.com/game_record/app/hkrpg/aapi/widget"
+                Request.Builder()
+                    .url(url)
+                    .header("Accept", "*/*")
+                    .header("Cookie", cookie)
+                    .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X6_SALT, url))
+                    .header("Referer", "https://app.mihoyo.com")
+                    .header("x-rpc-app_version", "2.63.1")
+                    .header("x-rpc-channel", "appstore")
+                    .header("x-rpc-client_type", "2")
+                    .header("x-rpc-device_model", "iPhone10,2")
+                    .header("x-rpc-device_name", "iPhone")
+                    .header("x-rpc-sys_version", "16.2")
+                    .header("User-Agent", "WidgetExtension/231 CFNetwork/1390 Darwin/22.0.0")
+            }
+
+            GameType.ZZZ -> return null
         }
 
         return try {
@@ -326,23 +408,15 @@ class DailyNoteRemoteClient(
             } else {
                 "https://sg-public-data-api.hoyoverse.com/device-fp/api/getFp"
             }
-            val brand = safeBuildField { Build.BRAND } ?: "Xiaomi"
-            val model = safeBuildField { Build.MODEL } ?: "2409BPN61C"
-            val manufacturer = safeBuildField { Build.MANUFACTURER } ?: brand
-            val osVersion = safeBuildField { Build.VERSION.RELEASE } ?: "15"
-            val sdkVersion = try {
-                Build.VERSION.SDK_INT.takeIf { it > 0 }?.toString()
-            } catch (_: Throwable) {
-                null
-            } ?: "35"
+            val meta = resolveDeviceMeta()
 
             val extFields = buildJsonObject {
                 put("androidId", deviceId.replace("-", "").take(16).padEnd(16, '0'))
-                put("brand", brand)
-                put("manufacturer", manufacturer)
-                put("model", model)
-                put("osVersion", osVersion)
-                put("sdkVersion", sdkVersion)
+                put("brand", meta.brand)
+                put("manufacturer", meta.manufacturer)
+                put("model", meta.model)
+                put("osVersion", meta.osVersion)
+                put("sdkVersion", meta.sdkVersion)
                 put("cpuType", "arm64-v8a")
                 put("serialNumber", "unknown")
                 put("devId", "REL")
@@ -399,12 +473,15 @@ class DailyNoteRemoteClient(
 
     companion object {
         private const val DEVICE_FP_TTL_MILLIS = 12L * 3600L * 1000L
+        private val RISK_VERIFY_RETCODES = setOf(1034, 5003, 10035, 10041)
         private val TIME_HH_MM = DateTimeFormatter.ofPattern("HH:mm")
         private val DATE_M_D = DateTimeFormatter.ofPattern("M月d日")
 
+        internal fun isRiskVerifyRetcode(retcode: Int): Boolean = retcode in RISK_VERIFY_RETCODES
+
         internal fun mapErrorMessage(retcode: Int, rawMessage: String): String = when (retcode) {
             10102 -> "该角色未在米游社开启实时便笺权限，请在米游社 App 战绩页开启实时便笺开关"
-            1034 -> "触发米游社安全验证 (1034)，请打开米游社 App 查看一次实时便笺后再刷新"
+            1034, 5003, 10035, 10041 -> "触发米游社安全验证 ($retcode)，请稍后重试或打开米游社 App 查看一次实时便笺后再刷新"
             -100, 10001 -> "通行证登录态已失效，请前往「同步」页重新扫码登录"
             10104 -> "角色信息不存在或尚未开启战绩数据"
             else -> "$rawMessage ($retcode)"
@@ -515,30 +592,7 @@ class DailyNoteRemoteClient(
                 )
             }
 
-            // 5. 参量质变仪
-            val transformer = data["transformer"] as? JsonObject
-            if (transformer != null && transformer.bool("obtained")) {
-                val rec = transformer["recovery_time"] as? JsonObject
-                val reached = rec?.bool("reached") == true
-                val day = rec?.int("Day") ?: 0
-                val hour = rec?.int("Hour") ?: 0
-                val valueText = when {
-                    reached -> "已就绪"
-                    day > 0 && hour > 0 -> "${day}天${hour}小时"
-                    day > 0 -> "${day}天"
-                    hour > 0 -> "${hour}小时"
-                    else -> "冷却中"
-                }
-                metrics.add(
-                    DailyNoteMetricRow(
-                        label = "参量质变仪",
-                        value = valueText,
-                        tone = if (reached) DailyNoteItemTone.WARNING else DailyNoteItemTone.NORMAL
-                    )
-                )
-            }
-
-            // 6. 砺行修远
+            // 5. 砺行修远
             val weekActive = data["week_active_progress"] as? JsonObject
             if (weekActive != null && weekActive.bool("unlock") && weekActive.bool("is_active_period")) {
                 val periodCur = weekActive.int("period_progress_current")
