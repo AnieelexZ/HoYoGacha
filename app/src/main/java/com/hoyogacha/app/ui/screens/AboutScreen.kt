@@ -335,7 +335,7 @@ fun AboutScreen(
                     color = MiuixTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "• 本项目为非官方个人开源工具，与米哈游（miHoYo / HoYoverse）及小米（Xiaomi / HyperOS）无隶属、赞助或授权关系。\n• 所有游戏名称、角色名称及运行时加载的图标版权归米哈游所有。\n• 应用启动图标为原创非商业同人矢量绘制，不包含商业或商标再授权。",
+                    text = "• 本项目为非官方个人开源工具，与米哈游（miHoYo / HoYoverse）及小米（Xiaomi / HyperOS）无隶属、赞助或授权关系。\n• 所有游戏名称、角色名称及运行时加载的图标版权归米哈游所有。\n• 应用启动图标为 AI 生成的非商业同人图，角色 IP 版权归米哈游所有，不包含商业或商标再授权。",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )

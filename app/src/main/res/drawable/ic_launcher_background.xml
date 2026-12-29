@@ -6,58 +6,24 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Warm sunlit cream-to-apricot radial backdrop -->
+    <!-- Sky-blue radial gradient matching Furina artwork background -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:centerX="54"
-                android:centerY="46"
+                android:centerY="48"
                 android:gradientRadius="72"
                 android:type="radial">
                 <item
-                    android:color="#FFFFF7EA"
+                    android:color="#FFE8F8FF"
                     android:offset="0.0" />
                 <item
-                    android:color="#FFFFE3C4"
-                    android:offset="0.58" />
+                    android:color="#FFA8DCFA"
+                    android:offset="0.60" />
                 <item
-                    android:color="#FFF6BA92"
+                    android:color="#FF73BBE8"
                     android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
-
-    <!-- Soft ambient circle halo behind portrait -->
-    <path
-        android:fillAlpha="0.45"
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M54,54m-35,0a35,35 0 1,0 70,0a35,35 0 1,0 -70,0" />
-
-    <!-- Subtle golden four-point sparkles in corners -->
-    <path
-        android:fillAlpha="0.82"
-        android:fillColor="#FFFFC96B"
-        android:pathData="M21,21 L22.2,24.8 L26,26 L22.2,27.2 L21,31 L19.8,27.2 L16,26 L19.8,24.8 Z" />
-    <path
-        android:fillAlpha="0.72"
-        android:fillColor="#FFFFB85C"
-        android:pathData="M88,20 L89,22.8 L91.8,23.8 L89,24.8 L88,27.6 L87,24.8 L84.2,23.8 L87,22.8 Z" />
-    <path
-        android:fillAlpha="0.70"
-        android:fillColor="#FFFFF2C2"
-        android:pathData="M23,82 L23.9,84.4 L26.3,85.3 L23.9,86.2 L23,88.6 L22.1,86.2 L19.7,85.3 L22.1,84.4 Z" />
-    <path
-        android:fillAlpha="0.75"
-        android:fillColor="#FFFFD07A"
-        android:pathData="M86,80 L87,82.6 L89.6,83.6 L87,84.6 L86,87.2 L85,84.6 L82.4,83.6 L85,82.6 Z" />
-
-    <!-- Tiny floating warm dots -->
-    <path
-        android:fillAlpha="0.65"
-        android:fillColor="#FFFFB38A"
-        android:pathData="M16,38m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0" />
-    <path
-        android:fillAlpha="0.65"
-        android:fillColor="#FFFFB38A"
-        android:pathData="M93,40m-1.6,0a1.6,1.6 0 1,0 3.2,0a1.6,1.6 0 1,0 -3.2,0" />
 </vector>

@@ -13,15 +13,15 @@ GNU General Public License v3.0 (GPL-3.0).
 1. Launcher Icon Intellectual Property Notice (Excluded from GPL-3.0)
 ==============================================================================
 
-The adaptive launcher icon vector files:
+The adaptive launcher icon files:
   - app/src/main/res/drawable/ic_launcher_background.xml
-  - app/src/main/res/drawable/ic_launcher_foreground.xml
+  - app/src/main/res/drawable-nodpi/ic_launcher_foreground.webp
   - app/src/main/res/drawable/ic_launcher_monochrome.xml
 
-are original non-commercial fan-art vector illustrations inspired by Klee
-(可莉) from Genshin Impact. The underlying character design, name, and
-intellectual property belong exclusively to miHoYo Co., Ltd. / Cognosphere
-Pte. Ltd. (HoYoverse).
+depict Furina (芙宁娜) from Genshin Impact (AI-generated non-commercial
+fan-art launcher icon created by the maintainer and adapted monochrome
+silhouette). The underlying character design, name, and intellectual property
+belong exclusively to miHoYo Co., Ltd. / Cognosphere Pte. Ltd. (HoYoverse).
 
 These launcher icon files are NOT granted commercial, trademark, or general
 re-licensing rights under GPL-3.0. If you fork, redistribute commercially,
