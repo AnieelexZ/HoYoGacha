@@ -1,7 +1,11 @@
 package com.hoyogacha.app.ui.screens
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,15 +13,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import com.hoyogacha.app.ui.components.AppIcons
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,38 +31,59 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.hoyogacha.app.BuildConfig
+import androidx.compose.ui.unit.sp
+import com.hoyogacha.app.data.local.BoundGameRole
 import com.hoyogacha.app.data.local.GachaAccountEntity
-import com.hoyogacha.app.domain.UigfExportVersion
+import com.hoyogacha.app.data.local.SavedPassportSession
+import com.hoyogacha.app.model.DailyNoteItemTone
+import com.hoyogacha.app.model.DailyNoteMetricRow
 import com.hoyogacha.app.model.GameType
+import com.hoyogacha.app.model.RoleDailyNote
+import com.hoyogacha.app.model.RoleDailyNoteState
 import com.hoyogacha.app.ui.MainUiState
+import com.hoyogacha.app.ui.components.AppIcons
+import com.hoyogacha.app.ui.components.HyperPillChip
 import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.theme.GachaColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private data class PassportRoleEntry(
+    val session: SavedPassportSession,
+    val role: BoundGameRole
+) {
+    val noteKey: String
+        get() = "${session.sessionKey}::${role.roleKey}"
+}
 
 @Composable
 fun ProfileScreen(
@@ -65,26 +92,29 @@ fun ProfileScreen(
     contentPadding: PaddingValues,
     listState: LazyListState = rememberLazyListState(),
     scrollBehavior: ScrollBehavior? = null,
-    onUigfExportVersionChange: (UigfExportVersion) -> Unit,
-    onRequestImportJson: () -> Unit,
-    onRequestExportCurrentJson: () -> Unit,
-    onRequestExportAllJson: () -> Unit,
+    onNavigateToSync: () -> Unit,
+    onRefreshAllDailyNotes: () -> Unit,
+    onRefreshSingleDailyNote: (SavedPassportSession, BoundGameRole) -> Unit,
     onSwitchAccount: (GameType, String) -> Unit,
     onRenameAccount: (GameType, String, String) -> Unit,
     onDeleteAccount: (GameType, String) -> Unit,
-    onRefreshIconCatalog: () -> Unit,
-    onLoadDemoData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val uriHandler = LocalUriHandler.current
     var renameTarget by remember { mutableStateOf<GachaAccountEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<GachaAccountEntity?>(null) }
-    var showAboutDialog by remember { mutableStateOf(false) }
+    var selectedGameFilter by remember { mutableStateOf<GameType?>(null) }
 
-    val totalIndexedIcons = remember(uiState.iconCatalog) {
-        uiState.iconCatalog.genshinByName.size +
-            uiState.iconCatalog.hsrByName.size +
-            uiState.iconCatalog.zzzById.size
+    val roleEntries = remember(uiState.passportSessions) {
+        uiState.passportSessions.flatMap { session ->
+            session.boundRoles.map { role -> PassportRoleEntry(session, role) }
+        }
+    }
+    val distinctGames = remember(roleEntries) {
+        GameType.entries.filter { game -> roleEntries.any { it.role.gameType == game } }
+    }
+    val activeFilter = selectedGameFilter?.takeIf { it in distinctGames }
+    val filteredEntries = remember(roleEntries, activeFilter) {
+        if (activeFilter == null) roleEntries else roleEntries.filter { it.role.gameType == activeFilter }
     }
 
     LazyColumn(
@@ -108,8 +138,111 @@ fun ProfileScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Section 1: Multi-Account Management
+        // Section 1: Real-Time Notes (实时便笺)
+        item(key = "daily_notes_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SmallTitle(
+                    text = if (roleEntries.isNotEmpty()) "实时便笺 (${roleEntries.size})" else "实时便笺"
+                )
+                if (roleEntries.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (uiState.isRefreshingAllDailyNotes) {
+                            Text(
+                                text = "刷新中...",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                        IconButton(
+                            onClick = onRefreshAllDailyNotes,
+                            enabled = !uiState.isRefreshingAllDailyNotes
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Refresh,
+                                contentDescription = "刷新全部实时便笺",
+                                tint = if (uiState.isRefreshingAllDailyNotes) {
+                                    MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                                } else {
+                                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (roleEntries.isEmpty()) {
+            item(key = "daily_notes_empty") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = PaddingValues(16.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = if (uiState.passportSessions.isEmpty()) {
+                                "尚未登录米游社 / HoYoLAB 通行证。前往「同步」页扫码或网页登录后，这里会自动展示原神、崩坏：星穹铁道与绝区零的实时便笺。"
+                            } else {
+                                "当前通行证暂未显示绑定角色，前往「同步」页点击通行证右上角刷新按钮即可重新获取完整角色列表。"
+                            },
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                        TextButton(
+                            text = if (uiState.passportSessions.isEmpty()) "前往扫码登录" else "前往同步页刷新角色",
+                            onClick = onNavigateToSync
+                        )
+                    }
+                }
+            }
+        } else {
+            if (distinctGames.size >= 2) {
+                item(key = "daily_notes_filter_row") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HyperPillChip(
+                            label = "全部",
+                            selected = activeFilter == null,
+                            onClick = { selectedGameFilter = null }
+                        )
+                        distinctGames.forEach { game ->
+                            HyperPillChip(
+                                label = game.shortName,
+                                selected = activeFilter == game,
+                                onClick = { selectedGameFilter = game }
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(
+                items = filteredEntries,
+                key = { "note_${it.noteKey}" }
+            ) { entry ->
+                RoleDailyNoteCard(
+                    session = entry.session,
+                    role = entry.role,
+                    noteState = uiState.dailyNotesByKey[entry.noteKey] ?: RoleDailyNoteState.Idle,
+                    onRefresh = { onRefreshSingleDailyNote(entry.session, entry.role) }
+                )
+            }
+        }
+
+        // Section 2: Multi-Account Management
         item(key = "accounts_section_title") {
+            Spacer(modifier = Modifier.height(4.dp))
             SmallTitle(text = "我的账号管理 (${uiState.allAccounts.size})")
         }
 
@@ -120,7 +253,7 @@ fun ProfileScreen(
                     insideMargin = PaddingValues(16.dp)
                 ) {
                     Text(
-                        text = "暂无本地账号记录，在底部「同步」粘贴 URL 或下方导入 UIGF JSON 后会自动显示在这里。",
+                        text = "暂无本地账号记录，在底部「同步」获取抽卡数据，或在「关于」导入 UIGF JSON 后会自动显示在这里。",
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
@@ -143,93 +276,13 @@ fun ProfileScreen(
                 )
             }
         }
-
-        // Section 2: UIGF v4.2 / v4.1 / v4.0 Data Backup
-        item(key = "uigf_section_title") {
-            SmallTitle(text = "UIGF v4.2 / v4.1 / v4.0 数据备份与互通")
-        }
-
-        item(key = "uigf_actions_card") {
-            val exportVersions = UigfExportVersion.entries
-            val selectedVersionIndex = exportVersions.indexOf(uiState.uigfExportVersion).coerceAtLeast(0)
-            Card(modifier = Modifier.fillMaxWidth()) {
-                GlassDropdownPreference(
-                    title = "导出格式版本",
-                    summary = uiState.uigfExportVersion.summary,
-                    items = exportVersions.map { it.displayLabel },
-                    selectedIndex = selectedVersionIndex,
-                    backdrop = backdrop,
-                    onSelectedIndexChange = { idx ->
-                        exportVersions.getOrNull(idx)?.let(onUigfExportVersionChange)
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "导入 UIGF / SRGF JSON 文件",
-                    summary = "支持 UIGF v4.2（含千星奇域）/ v4.1 / v4.0、旧版 v3.0 与 SRGF v1.0",
-                    onClick = onRequestImportJson
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "导出当前账号为 UIGF ${uiState.uigfExportVersion.versionString}",
-                    summary = uiState.selectedAccount?.let {
-                        "${uiState.selectedGame.displayName} · ${it.displayTitle}"
-                    } ?: "当前游戏暂无已选账号",
-                    enabled = uiState.selectedAccount != null,
-                    onClick = onRequestExportCurrentJson
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "导出全部账号为 UIGF ${uiState.uigfExportVersion.versionString}",
-                    summary = "共 ${uiState.allAccounts.size} 个本地账号打包至单个 JSON",
-                    enabled = uiState.allAccounts.isNotEmpty(),
-                    onClick = onRequestExportAllJson
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "关于 UIGF 统一可交换抽卡记录标准",
-                    summary = "访问 uigf.org 查看 v4.2 官方规范",
-                    onClick = { uriHandler.openUri("https://uigf.org/zh/standards/uigf.html") }
-                )
-            }
-        }
-
-        // Section 3: Misc Tools & About
-        item(key = "tools_section_title") {
-            SmallTitle(text = "工具与关于")
-        }
-
-        item(key = "tools_card") {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ArrowPreference(
-                    title = "更新角色、武器与邦布头像图库",
-                    summary = when {
-                        uiState.isRefreshingIcons -> "正在从在线图库同步图标索引..."
-                        totalIndexedIcons > 0 -> "已本地缓存 $totalIndexedIcons 条角色/武器/邦布头像映射"
-                        else -> "点击拉取原神、星铁、绝区零最新头像索引"
-                    },
-                    enabled = !uiState.isRefreshingIcons,
-                    onClick = onRefreshIconCatalog
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "加载演示数据",
-                    summary = "仅为尚无真实账号的游戏生成示例记录（不覆盖已有真实数据）",
-                    onClick = onLoadDemoData
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "关于米游抽卡记录",
-                    summary = "版本 v${BuildConfig.VERSION_NAME} · 纯本地离线存储",
-                    onClick = { showAboutDialog = true }
-                )
-            }
-        }
     }
 
     // Dialog: Rename account
     val activeRename = renameTarget
-    var renameInput by remember(activeRename) { mutableStateOf(activeRename?.nickname.orEmpty()) }
+    val renameState = remember(activeRename) {
+        TextFieldState(initialText = activeRename?.nickname.orEmpty())
+    }
     GlassDialog(
         show = activeRename != null,
         backdrop = backdrop,
@@ -239,10 +292,10 @@ fun ProfileScreen(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             GlassTextField(
-                value = renameInput,
-                onValueChange = { renameInput = it },
+                state = renameState,
                 label = "输入备注名称",
-                singleLine = true,
+                useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth()
             )
             Row(
@@ -259,7 +312,11 @@ fun ProfileScreen(
                 GlassDialogButton(
                     onClick = {
                         activeRename?.let { target ->
-                            onRenameAccount(GameType.fromCode(target.gameCode), target.uid, renameInput)
+                            onRenameAccount(
+                                GameType.fromCode(target.gameCode),
+                                target.uid,
+                                renameState.text.toString()
+                            )
                         }
                         renameTarget = null
                     },
@@ -280,7 +337,7 @@ fun ProfileScreen(
         title = "删除账号记录",
         summary = activeDelete?.let { target ->
             val game = GameType.fromCode(target.gameCode)
-            "确定删除 ${game.displayName} ${target.displayTitle} 的全部本地抽卡记录吗？建议删除前先导出 UIGF 备份。"
+            "确定删除 ${game.displayName} ${target.displayTitle} 的全部本地抽卡记录吗？建议删除前先在「关于」导出 UIGF 备份。"
         },
         onDismissRequest = { deleteTarget = null }
     ) {
@@ -309,85 +366,347 @@ fun ProfileScreen(
             }
         }
     }
+}
 
-    // Dialog: About
-    GlassDialog(
-        show = showAboutDialog,
-        backdrop = backdrop,
-        title = "米游抽卡记录 v${BuildConfig.VERSION_NAME}",
-        summary = "GNU GPL v3.0 开源 · 支持原神 / 星铁 / 绝区零",
-        onDismissRequest = { showAboutDialog = false }
+@Composable
+private fun RoleDailyNoteCard(
+    session: SavedPassportSession,
+    role: BoundGameRole,
+    noteState: RoleDailyNoteState,
+    onRefresh: () -> Unit
+) {
+    val game = role.gameType
+    val accent = GachaColors.gameAccent(game)
+    val isLoading = noteState is RoleDailyNoteState.Loading
+    val displayNote: RoleDailyNote? = when (noteState) {
+        is RoleDailyNoteState.Success -> noteState.note
+        is RoleDailyNoteState.Loading -> noteState.previous
+        is RoleDailyNoteState.Error -> noteState.previous
+        RoleDailyNoteState.Idle -> null
+    }
+    val errorMessage = (noteState as? RoleDailyNoteState.Error)?.message
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(16.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Card header: game badge + role name + level + UID/server + refresh icon
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "隐私与安全",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "• 所有抽卡记录仅保存于本机 Room 数据库，零自有服务器、零统计追踪与广告。\n• 登录凭证经 Android Keystore AES-256-GCM 加密（拒绝明文回退），不持久化 authkey 链接，已禁用系统备份（allowBackup=false）。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
-                Text(
-                    text = "开源协议与源代码",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "• 本项目遵循 GNU General Public License v3.0（GPL-3.0）开源发布，支持 UIGF v4.2 / v4.1 / v4.0 标准及旧版 UIGF v3.0 / SRGF v1.0 导入。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
-                Text(
-                    text = "点击访问 GitHub 仓库（AnieelexZ/HoYoGacha）",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.clickable {
-                        uriHandler.openUri("https://github.com/AnieelexZ/HoYoGacha")
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MiniBadge(text = game.shortName, color = accent)
+                        Text(
+                            text = role.nickname.ifBlank { "UID ${role.gameUid}" },
+                            style = MiuixTheme.textStyles.body1,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (role.level > 0) {
+                            Text(
+                                text = "Lv.${role.level}",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1
+                            )
+                        }
                     }
-                )
-                Text(
-                    text = "非官方与版权声明",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "• 本项目为非官方个人开源工具，与米哈游（miHoYo / HoYoverse）及小米（Xiaomi / HyperOS）无隶属、赞助或授权关系。\n• 所有游戏名称、角色名称及运行时加载的图标版权归米哈游所有。\n• 应用启动图标为原创非商业同人矢量绘制，不包含商业或商标再授权。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
-                Text(
-                    text = "致谢与第三方数据源",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "• UI 组件：compose-miuix-ui/miuix（Apache-2.0）、Material Icons（Apache-2.0）\n• 规范与规则：UIGF-org、Scighost/Starward（MIT）\n• 图标数据源（运行时拉取）：Enka.Network、Mar-7th/StarRailRes（AGPL-3.0）、Project Amber（gi.yatta.moe）、Hakush.in、米游社观测枢",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
+                    Text(
+                        text = buildString {
+                            val regionLabel = role.regionName.ifBlank { session.region.badgeLabel }
+                            append(regionLabel)
+                            append(" · UID ")
+                            append(role.gameUid)
+                        },
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isLoading
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Refresh,
+                        contentDescription = "刷新 ${role.nickname.ifBlank { role.gameUid }} 实时便笺",
+                        tint = if (isLoading) {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        }
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            GlassDialogButton(
-                onClick = { showAboutDialog = false },
-                role = GlassDialogButtonRole.Primary,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("确定")
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(if (displayNote != null) 10.dp else 8.dp))
+            }
+
+            if (displayNote != null) {
+                // Genshin-style two-column daily note layout
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StaminaHighlightTile(
+                        note = displayNote,
+                        accent = accent,
+                        modifier = Modifier.weight(0.38f)
+                    )
+                    Column(
+                        modifier = Modifier.weight(0.62f),
+                        verticalArrangement = Arrangement.Top
+                    ) {
+                        displayNote.metrics.forEachIndexed { index, metric ->
+                            DailyNoteMetricItem(
+                                metric = metric,
+                                accent = accent
+                            )
+                            if (index < displayNote.metrics.lastIndex) {
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                }
+
+                if (errorMessage != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "刷新失败：$errorMessage",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = GachaColors.UnluckyCoral
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                val relativeTime = remember(displayNote.fetchedAtMillis, noteState) {
+                    formatRelativeUpdateTime(displayNote.fetchedAtMillis)
+                }
+                Text(
+                    text = buildString {
+                        append("更新于 ")
+                        append(relativeTime)
+                        if (displayNote.fromWidgetFallback) {
+                            append(" · 小组件模式")
+                        }
+                    },
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            } else if (isLoading) {
+                Text(
+                    text = "正在获取实时便笺...",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            } else if (errorMessage != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = errorMessage,
+                        style = MiuixTheme.textStyles.body2,
+                        color = GachaColors.UnluckyCoral
+                    )
+                    TextButton(
+                        text = "重试",
+                        onClick = onRefresh
+                    )
+                }
+            } else {
+                Text(
+                    text = "点击右上角刷新按钮获取实时便笺",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun StaminaHighlightTile(
+    note: RoleDailyNote,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val safeMax = note.maxStamina.coerceAtLeast(1)
+    val fraction = (note.currentStamina.toFloat() / safeMax.toFloat()).coerceIn(0f, 1f)
+    val ringColor = if (note.isStaminaFull) GachaColors.NormalAmber else accent
+    val trackColor = accent.copy(alpha = 0.16f)
+    val percentText = "${(fraction * 100f).toInt()}%"
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MiuixTheme.colorScheme.secondaryContainer)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(54.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokePx = 5.dp.toPx()
+                val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                val topLeft = Offset(strokePx / 2f, strokePx / 2f)
+                drawArc(
+                    color = trackColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                )
+                if (fraction > 0f) {
+                    drawArc(
+                        color = ringColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * fraction,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    )
+                }
+            }
+            Text(
+                text = percentText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ringColor,
+                maxLines = 1
+            )
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = note.staminaLabel,
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "${note.currentStamina}/${note.maxStamina}",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+        Text(
+            text = note.recoveryText,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            color = if (note.isStaminaFull) {
+                GachaColors.NormalAmber
+            } else {
+                MiuixTheme.colorScheme.onSurfaceVariantSummary
+            },
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
+
+        val secondaryLabel = note.secondaryStaminaLabel
+        val secondaryValue = note.secondaryStaminaValue
+        if (!secondaryLabel.isNullOrBlank() && !secondaryValue.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(accent.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "$secondaryLabel $secondaryValue",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyNoteMetricItem(
+    metric: DailyNoteMetricRow,
+    accent: Color
+) {
+    val valueColor = when (metric.tone) {
+        DailyNoteItemTone.POSITIVE -> GachaColors.LuckyGreen
+        DailyNoteItemTone.WARNING -> GachaColors.NormalAmber
+        DailyNoteItemTone.ACCENT -> accent
+        DailyNoteItemTone.NORMAL -> MiuixTheme.colorScheme.onSurface
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = metric.label,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = metric.value,
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.SemiBold,
+                color = valueColor,
+                maxLines = 1
+            )
+            if (metric.subValue.isNotBlank()) {
+                Text(
+                    text = metric.subValue,
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+private fun formatRelativeUpdateTime(fetchedAtMillis: Long): String {
+    val diffMs = (System.currentTimeMillis() - fetchedAtMillis).coerceAtLeast(0L)
+    val minutes = diffMs / 60_000L
+    return when {
+        minutes < 1L -> "刚刚"
+        minutes < 60L -> "${minutes}分钟前"
+        else -> SimpleDateFormat("HH:mm", Locale.US).format(Date(fetchedAtMillis))
     }
 }
 

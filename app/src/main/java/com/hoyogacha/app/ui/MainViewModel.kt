@@ -10,6 +10,7 @@ import com.hoyogacha.app.data.local.GachaRecordEntity
 import com.hoyogacha.app.data.local.PassportSessionStore
 import com.hoyogacha.app.data.local.SavedPassportSession
 import com.hoyogacha.app.data.local.UserPreferencesStore
+import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
 import com.hoyogacha.app.data.remote.GachaUrlParser
 import com.hoyogacha.app.data.remote.IconCatalogSnapshot
 import com.hoyogacha.app.data.remote.ItemIconRepository
@@ -24,6 +25,7 @@ import com.hoyogacha.app.model.BannerConfig
 import com.hoyogacha.app.model.FetchProgress
 import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.model.ParsedGachaUrl
+import com.hoyogacha.app.model.RoleDailyNoteState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -111,7 +113,9 @@ data class MainUiState(
     val syncProgress: FetchProgress? = null,
     val passportSessions: List<SavedPassportSession> = emptyList(),
     val qrLoginState: QrLoginUiState = QrLoginUiState(),
-    val isRefreshingPassportRoles: Boolean = false
+    val isRefreshingPassportRoles: Boolean = false,
+    val dailyNotesByKey: Map<String, RoleDailyNoteState> = emptyMap(),
+    val isRefreshingAllDailyNotes: Boolean = false
 )
 
 sealed interface UiEvent {
@@ -124,7 +128,8 @@ class MainViewModel(
     private val iconRepository: ItemIconRepository,
     private val userPreferencesStore: UserPreferencesStore,
     private val passportSessionStore: PassportSessionStore,
-    private val passportRemoteClient: PassportRemoteClient
+    private val passportRemoteClient: PassportRemoteClient,
+    private val dailyNoteRemoteClient: DailyNoteRemoteClient
 ) : ViewModel() {
 
     private val initialSelection = userPreferencesStore.loadSelection()
@@ -140,12 +145,15 @@ class MainViewModel(
     private val syncProgressFlow = MutableStateFlow<FetchProgress?>(null)
     private val qrLoginStateFlow = MutableStateFlow(QrLoginUiState())
     private val isRefreshingPassportRolesFlow = MutableStateFlow(false)
+    private val dailyNotesByKeyFlow = MutableStateFlow<Map<String, RoleDailyNoteState>>(emptyMap())
+    private val isRefreshingAllDailyNotesFlow = MutableStateFlow(false)
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
     private var syncJob: Job? = null
     private var qrPollJob: Job? = null
+    private var dailyNoteBatchJob: Job? = null
 
     init {
         // Load cached icon index off the Main Thread immediately (no network)
@@ -367,12 +375,16 @@ class MainViewModel(
     private val passportMetaFlow = combine(
         passportSessionStore.sessions,
         qrLoginStateFlow,
-        isRefreshingPassportRolesFlow
-    ) { sessions, qrState, refreshingRoles ->
+        isRefreshingPassportRolesFlow,
+        dailyNotesByKeyFlow,
+        isRefreshingAllDailyNotesFlow
+    ) { sessions, qrState, refreshingRoles, dailyNotes, refreshingNotes ->
         PassportMetaBundle(
             sessions = sessions,
             qrLoginState = qrState,
-            isRefreshingRoles = refreshingRoles
+            isRefreshingRoles = refreshingRoles,
+            dailyNotesByKey = dailyNotes,
+            isRefreshingAllDailyNotes = refreshingNotes
         )
     }
 
@@ -438,7 +450,9 @@ class MainViewModel(
             syncProgress = meta.syncProgress,
             passportSessions = passportMeta.sessions,
             qrLoginState = passportMeta.qrLoginState,
-            isRefreshingPassportRoles = passportMeta.isRefreshingRoles
+            isRefreshingPassportRoles = passportMeta.isRefreshingRoles,
+            dailyNotesByKey = passportMeta.dailyNotesByKey,
+            isRefreshingAllDailyNotes = passportMeta.isRefreshingAllDailyNotes
         )
     }.stateIn(
         viewModelScope,
@@ -577,21 +591,20 @@ class MainViewModel(
             try {
                 passportRemoteClient.fetchBoundRoles(session)
                     .onSuccess { roles ->
-                        val visibleRoles = roles.filterNot { it.roleKey in session.hiddenRoleKeys }
+                        val restoredCount = session.hiddenRoleKeys.size
                         val updated = session.copy(
-                            boundRoles = visibleRoles,
+                            boundRoles = roles,
+                            hiddenRoleKeys = emptySet(),
                             nickname = session.nickname.ifBlank { roles.firstOrNull()?.nickname.orEmpty() }
                         )
                         passportSessionStore.upsertSession(updated, preserveHiddenRoles = false)
                             .onSuccess {
-                                val hiddenTip = if (session.hiddenRoleKeys.isNotEmpty()) {
-                                    "（已自动忽略 ${session.hiddenRoleKeys.size} 个手动移除的角色）"
+                                val tip = if (restoredCount > 0) {
+                                    "已重新获取 ${session.region.badgeLabel} 全部 ${roles.size} 个绑定角色（已恢复此前移除的角色）"
                                 } else {
-                                    ""
+                                    "已刷新 ${session.region.badgeLabel} 绑定角色，共 ${roles.size} 个"
                                 }
-                                _events.tryEmit(
-                                    UiEvent.ShowMessage("已刷新 ${session.region.badgeLabel} 绑定角色，当前显示 ${visibleRoles.size} 个$hiddenTip")
-                                )
+                                _events.tryEmit(UiEvent.ShowMessage(tip))
                             }
                             .onFailure { err ->
                                 _events.tryEmit(
@@ -611,8 +624,10 @@ class MainViewModel(
     fun removeBoundRole(sessionKey: String, role: BoundGameRole) {
         passportSessionStore.removeRoleFromSession(sessionKey, role.roleKey)
             .onSuccess {
+                val noteKey = dailyNoteKey(sessionKey, role.roleKey)
+                dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value - noteKey
                 _events.tryEmit(
-                    UiEvent.ShowMessage("已从同步列表移除 ${role.gameType.shortName} · ${role.displayName}（本地已有抽卡记录不受影响）")
+                    UiEvent.ShowMessage("已移除 ${role.gameType.shortName} · ${role.displayName}（误移除可点击右上角刷新按钮重新获取）")
                 )
             }
             .onFailure { err ->
@@ -620,47 +635,121 @@ class MainViewModel(
             }
     }
 
-    fun restoreHiddenRoles(session: SavedPassportSession) {
-        viewModelScope.launch {
-            isRefreshingPassportRolesFlow.value = true
-            try {
-                passportSessionStore.clearHiddenRoles(session.sessionKey)
-                    .onFailure { err ->
-                        _events.tryEmit(UiEvent.ShowMessage(err.message ?: "清空隐藏记录失败"))
-                        return@launch
-                    }
-                val clearedSession = session.copy(hiddenRoleKeys = emptySet())
-                passportRemoteClient.fetchBoundRoles(clearedSession)
-                    .onSuccess { roles ->
-                        val updated = clearedSession.copy(
-                            boundRoles = roles,
-                            nickname = clearedSession.nickname.ifBlank { roles.firstOrNull()?.nickname.orEmpty() }
-                        )
-                        passportSessionStore.upsertSession(updated, preserveHiddenRoles = false)
-                            .onSuccess {
-                                _events.tryEmit(UiEvent.ShowMessage("已恢复全部绑定角色，共 ${roles.size} 个"))
-                            }
-                            .onFailure { err ->
-                                _events.tryEmit(UiEvent.ShowMessage(err.message ?: "保存恢复的角色列表失败"))
-                            }
-                    }
-                    .onFailure { err ->
-                        _events.tryEmit(UiEvent.ShowMessage("已清空隐藏记录，重新拉取角色失败：${err.message ?: "请检查登录态"}"))
-                    }
-            } finally {
-                isRefreshingPassportRolesFlow.value = false
-            }
-        }
-    }
-
     fun removePassportSession(sessionKey: String) {
         passportSessionStore.removeSession(sessionKey)
             .onSuccess {
+                val prefix = "$sessionKey::"
+                dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value.filterKeys { !it.startsWith(prefix) }
                 _events.tryEmit(UiEvent.ShowMessage("已退出并清除该通行证的本地加密凭证"))
             }
             .onFailure { err ->
                 _events.tryEmit(UiEvent.ShowMessage(err.message ?: "清除通行证凭证失败"))
             }
+    }
+
+    // =========================================================================
+    // 实时便笺（原神 / 崩坏：星穹铁道 / 绝区零）
+    // =========================================================================
+
+    fun loadDailyNotesIfNeeded() {
+        viewModelScope.launch(Dispatchers.IO) {
+            passportSessionStore.ensureLoaded()
+            val sessions = passportSessionStore.sessions.value
+            val now = System.currentTimeMillis()
+            val currentMap = dailyNotesByKeyFlow.value
+            val targets = buildList {
+                for (session in sessions) {
+                    for (role in session.boundRoles) {
+                        val key = dailyNoteKey(session.sessionKey, role.roleKey)
+                        val existing = currentMap[key]
+                        val isFresh = existing is RoleDailyNoteState.Success &&
+                            (now - existing.note.fetchedAtMillis) < DAILY_NOTE_CACHE_TTL_MS
+                        val isLoading = existing is RoleDailyNoteState.Loading
+                        if (!isFresh && !isLoading) {
+                            add(session to role)
+                        }
+                    }
+                }
+            }
+            if (targets.isEmpty() || dailyNoteBatchJob?.isActive == true) return@launch
+            launchDailyNoteBatch(targets)
+        }
+    }
+
+    fun refreshAllDailyNotes() {
+        if (isRefreshingAllDailyNotesFlow.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            passportSessionStore.ensureLoaded()
+            val targets = passportSessionStore.sessions.value.flatMap { session ->
+                session.boundRoles.map { role -> session to role }
+            }
+            if (targets.isEmpty()) {
+                _events.tryEmit(UiEvent.ShowMessage("暂无已登录的绑定角色，请先在「同步」页扫码登录"))
+                return@launch
+            }
+            dailyNoteBatchJob?.cancel()
+            launchDailyNoteBatch(targets)
+        }
+    }
+
+    private fun launchDailyNoteBatch(targets: List<Pair<SavedPassportSession, BoundGameRole>>) {
+        dailyNoteBatchJob = viewModelScope.launch(Dispatchers.IO) {
+            isRefreshingAllDailyNotesFlow.value = true
+            try {
+                targets.forEachIndexed { index, (session, role) ->
+                    if (!isActive) return@launch
+                    val latestSession = passportSessionStore.sessions.value
+                        .firstOrNull { it.sessionKey == session.sessionKey } ?: session
+                    fetchDailyNoteInternal(latestSession, role)
+                    if (index < targets.lastIndex) {
+                        delay(250L)
+                    }
+                }
+            } finally {
+                isRefreshingAllDailyNotesFlow.value = false
+            }
+        }
+    }
+
+    fun refreshSingleDailyNote(session: SavedPassportSession, role: BoundGameRole) {
+        val key = dailyNoteKey(session.sessionKey, role.roleKey)
+        if (dailyNotesByKeyFlow.value[key] is RoleDailyNoteState.Loading) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val latestSession = passportSessionStore.sessions.value
+                .firstOrNull { it.sessionKey == session.sessionKey } ?: session
+            fetchDailyNoteInternal(latestSession, role)
+        }
+    }
+
+    private suspend fun fetchDailyNoteInternal(session: SavedPassportSession, role: BoundGameRole) {
+        val key = dailyNoteKey(session.sessionKey, role.roleKey)
+        val previous = when (val prevState = dailyNotesByKeyFlow.value[key]) {
+            is RoleDailyNoteState.Success -> prevState.note
+            is RoleDailyNoteState.Loading -> prevState.previous
+            is RoleDailyNoteState.Error -> prevState.previous
+            else -> null
+        }
+        dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (key to RoleDailyNoteState.Loading(previous))
+
+        val allowWidgetFallback = session.boundRoles.count { it.gameType == role.gameType } == 1
+        dailyNoteRemoteClient.fetchRoleDailyNote(
+            session = session,
+            role = role,
+            allowWidgetFallback = allowWidgetFallback
+        ).onSuccess { outcome ->
+            val updatedSession = outcome.updatedSession
+            if (updatedSession != null) {
+                passportSessionStore.upsertSession(updatedSession, preserveHiddenRoles = true)
+            }
+            dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (key to RoleDailyNoteState.Success(outcome.note))
+        }.onFailure { err ->
+            dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (
+                key to RoleDailyNoteState.Error(
+                    message = err.message ?: "获取实时便笺失败，请稍后重试",
+                    previous = previous
+                )
+            )
+        }
     }
 
     fun syncBoundRole(session: SavedPassportSession, role: BoundGameRole) {
@@ -1066,7 +1155,9 @@ class MainViewModel(
     private data class PassportMetaBundle(
         val sessions: List<SavedPassportSession>,
         val qrLoginState: QrLoginUiState,
-        val isRefreshingRoles: Boolean
+        val isRefreshingRoles: Boolean,
+        val dailyNotesByKey: Map<String, RoleDailyNoteState>,
+        val isRefreshingAllDailyNotes: Boolean
     )
 
     class Factory(
@@ -1074,7 +1165,8 @@ class MainViewModel(
         private val iconRepository: ItemIconRepository,
         private val userPreferencesStore: UserPreferencesStore,
         private val passportSessionStore: PassportSessionStore,
-        private val passportRemoteClient: PassportRemoteClient
+        private val passportRemoteClient: PassportRemoteClient,
+        private val dailyNoteRemoteClient: DailyNoteRemoteClient
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1083,8 +1175,16 @@ class MainViewModel(
                 iconRepository = iconRepository,
                 userPreferencesStore = userPreferencesStore,
                 passportSessionStore = passportSessionStore,
-                passportRemoteClient = passportRemoteClient
+                passportRemoteClient = passportRemoteClient,
+                dailyNoteRemoteClient = dailyNoteRemoteClient
             ) as T
         }
+    }
+
+    companion object {
+        private const val DAILY_NOTE_CACHE_TTL_MS = 5L * 60L * 1000L
+
+        private fun dailyNoteKey(sessionKey: String, roleKey: String): String =
+            "$sessionKey::$roleKey"
     }
 }

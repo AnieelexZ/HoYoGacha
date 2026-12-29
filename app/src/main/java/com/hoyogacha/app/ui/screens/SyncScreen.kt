@@ -84,7 +84,6 @@ fun SyncScreen(
     onRefreshPassportRoles: (SavedPassportSession) -> Unit,
     onRemovePassportSession: (String) -> Unit,
     onRemoveBoundRole: (String, BoundGameRole) -> Unit,
-    onRestoreHiddenRoles: (SavedPassportSession) -> Unit,
     onSyncBoundRole: (SavedPassportSession, BoundGameRole) -> Unit,
     onSyncAllBoundRoles: (SavedPassportSession) -> Unit,
     onStartCloudCapturedSync: (String, String) -> Unit,
@@ -196,7 +195,6 @@ fun SyncScreen(
                         )
                     },
                     onRemoveRole = { role -> rolePendingRemove = session.sessionKey to role },
-                    onRestoreHiddenRoles = { onRestoreHiddenRoles(session) },
                     onSyncAll = { onSyncAllBoundRoles(session) }
                 )
             }
@@ -606,7 +604,7 @@ fun SyncScreen(
         show = pendingRemove != null,
         backdrop = backdrop,
         title = "移除绑定角色",
-        summary = "移除后该角色不再出现在同步列表与一键全同步中，刷新角色也不会重新出现；本机已保存的历史抽卡记录不会被删除。",
+        summary = "移除后该角色将不再显示在同步列表与「我的」实时便笺中；若误移除，点击通行证右上角刷新按钮即可重新获取完整角色列表。本机已保存的历史抽卡记录不会被删除。",
         onDismissRequest = { rolePendingRemove = null }
     ) {
         if (pendingRemove != null) {
@@ -699,7 +697,6 @@ private fun PassportSessionCard(
     onUseCloudSyncForRole: (CloudGameTarget) -> Unit,
     onUseUrlSyncForRole: (BoundGameRole) -> Unit,
     onRemoveRole: (BoundGameRole) -> Unit,
-    onRestoreHiddenRoles: () -> Unit,
     onSyncAll: () -> Unit
 ) {
     val regionColor = when (session.region) {
@@ -759,11 +756,7 @@ private fun PassportSessionCard(
 
             if (session.boundRoles.isEmpty()) {
                 Text(
-                    text = if (session.hiddenRoleKeys.isNotEmpty()) {
-                        "当前已隐藏全部 ${session.hiddenRoleKeys.size} 个绑定角色，可点击下方按钮恢复显示。"
-                    } else {
-                        "暂未发现绑定的原神/星铁/绝区零角色，可点击右上角刷新按钮重试。"
-                    },
+                    text = "暂未显示绑定角色，点击右上角刷新按钮即可重新获取米游社 / HoYoLAB 完整角色列表。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
@@ -868,27 +861,6 @@ private fun PassportSessionCard(
                         enabled = !isSyncing,
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            if (session.hiddenRoleKeys.isNotEmpty()) {
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "已移除 ${session.hiddenRoleKeys.size} 个不玩的角色",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                    TextButton(
-                        text = "恢复显示",
-                        onClick = onRestoreHiddenRoles,
-                        enabled = !isSyncing && !isRefreshingRoles,
-                        colors = ButtonDefaults.textButtonColors()
                     )
                 }
             }

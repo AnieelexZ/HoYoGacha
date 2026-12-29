@@ -563,10 +563,123 @@ class PassportRemoteClient(
     }
 
     // =========================================================================
-    // Helpers (DS1, Cookie Parsing, GameBiz Mapping)
+    // 5. CN Web Token Exchange (SToken -> LToken / CookieToken for Daily Note)
     // =========================================================================
 
-    private fun buildOsCookieHeader(session: SavedPassportSession): String = buildString {
+    suspend fun ensureCnWebTokens(
+        session: SavedPassportSession,
+        forceRefresh: Boolean = false
+    ): Result<SavedPassportSession> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (session.region != PassportRegion.CN_MIYOUSHE) {
+                return@runCatching session
+            }
+            val needLtoken = forceRefresh || session.ltoken.isBlank()
+            val needCookieToken = forceRefresh || session.cookieToken.isBlank()
+            if (!needLtoken && !needCookieToken) {
+                return@runCatching session
+            }
+            if (session.stoken.isBlank() || session.mid.isBlank()) {
+                throw PassportApiException(
+                    -100,
+                    "缺少通行证 SToken 或 mid，请前往「同步」页重新使用米游社扫码登录"
+                )
+            }
+            val newLtoken = if (needLtoken) {
+                exchangeCnToken(session, dstTokenType = 2)
+            } else {
+                session.ltoken
+            }
+            val newCookieToken = if (needCookieToken) {
+                exchangeCnToken(session, dstTokenType = 4)
+            } else {
+                session.cookieToken
+            }
+            session.copy(ltoken = newLtoken, cookieToken = newCookieToken)
+        }
+    }
+
+    private fun exchangeCnToken(session: SavedPassportSession, dstTokenType: Int): String {
+        val exchangeBody = buildJsonObject {
+            put("dst_token_type", dstTokenType)
+            put("mid", session.mid)
+            put("src_token", buildJsonObject {
+                put("token_type", 1)
+                put("token", session.stoken)
+            })
+        }.toString()
+
+        val exchangeReq = Request.Builder()
+            .url("https://passport-api.miyoushe.com/account/ma-cn-session/app/exchange")
+            .header("x-rpc-app_id", CN_PASSPORT_APP_ID)
+            .header("x-rpc-client_type", "3")
+            .header("x-rpc-device_id", session.deviceId)
+            .header("x-rpc-game_biz", "hyp_cn")
+            .header("DS", createDs2(CN_PASSPORT_SALT, exchangeBody))
+            .header("User-Agent", CN_ROLE_UA)
+            .post(exchangeBody.toRequestBody(jsonMediaType))
+            .build()
+
+        return httpClient.newCall(exchangeReq).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw PassportApiException(resp.code, "换取米游社网页凭据失败 (HTTP ${resp.code})")
+            }
+            val root = json.parseToJsonElement(raw).jsonObject
+            val retcode = root["retcode"]?.jsonPrimitive?.intOrNull ?: -1
+            if (retcode != 0) {
+                val msg = root["message"]?.jsonPrimitive?.contentOrNull ?: "登录态可能已失效"
+                throw PassportApiException(retcode, "换取米游社网页凭据失败 ($retcode): $msg")
+            }
+            val tokenObj = root["data"]?.jsonObject?.get("token")?.jsonObject
+            val tok = tokenObj?.get("token")?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (tok.isBlank()) {
+                throw PassportApiException(-100, "未获取到有效的网页凭据，请重新扫码登录")
+            }
+            tok
+        }
+    }
+
+    // =========================================================================
+    // Helpers (DS1, DS2, Cookie Parsing, GameBiz Mapping)
+    // =========================================================================
+
+    internal fun buildCnStokenCookieHeader(session: SavedPassportSession): String = buildString {
+        if (session.aid.isNotBlank()) {
+            append("stuid=").append(session.aid).append(';')
+        }
+        if (session.stoken.isNotBlank()) {
+            append("stoken=").append(session.stoken).append(';')
+        }
+        if (session.mid.isNotBlank()) {
+            append("mid=").append(session.mid).append(';')
+        }
+    }
+
+    internal fun buildCnWebCookieHeader(session: SavedPassportSession): String = buildString {
+        if (session.aid.isNotBlank()) {
+            if (session.ltoken.isNotBlank()) {
+                append("ltuid=").append(session.aid).append(';')
+                append("ltoken=").append(session.ltoken).append(';')
+                append("ltuid_v2=").append(session.aid).append(';')
+                if (session.mid.isNotBlank()) {
+                    append("ltmid_v2=").append(session.mid).append(';')
+                }
+                append("ltoken_v2=").append(session.ltoken).append(';')
+            }
+            if (session.cookieToken.isNotBlank()) {
+                append("account_id=").append(session.aid).append(';')
+                append("cookie_token=").append(session.cookieToken).append(';')
+                append("account_id_v2=").append(session.aid).append(';')
+                if (session.mid.isNotBlank()) {
+                    append("account_mid_v2=").append(session.mid).append(';')
+                }
+                append("cookie_token_v2=").append(session.cookieToken).append(';')
+            }
+        }
+    }
+
+    internal fun buildOsCookieHeader(session: SavedPassportSession): String = buildString {
         if (session.aid.isNotBlank()) {
             append("account_id_v2=").append(session.aid).append(';')
             append("ltuid_v2=").append(session.aid).append(';')
@@ -608,6 +721,32 @@ class PassportRemoteClient(
         }
         val sign = md5Hex("salt=$salt&t=$t&r=$r&b=$body&q=$query")
         return "$t,$r,$sign"
+    }
+
+    /**
+     * DS2 signing used by miHoYo / HoYoverse Game Record & Daily Note endpoints.
+     * Matches Scighost/Starward DynamicSecret.CreateDS2: numeric r in [100000, 200000]
+     * and lexicographically sorted query parameters.
+     */
+    internal fun createGameRecordDs2(
+        salt: String,
+        url: String,
+        timestampSeconds: Long = System.currentTimeMillis() / 1000L,
+        randomInt: Int = 100000 + secureRandom.nextInt(100001)
+    ): String {
+        val queryIdx = url.indexOf('?')
+        val sortedQuery = if (queryIdx >= 0 && url.length > queryIdx + 1) {
+            url.substring(queryIdx + 1)
+                .substringBefore('#')
+                .split('&')
+                .filter { it.isNotBlank() }
+                .sorted()
+                .joinToString("&")
+        } else {
+            ""
+        }
+        val sign = md5Hex("salt=$salt&t=$timestampSeconds&r=$randomInt&b=&q=$sortedQuery")
+        return "$timestampSeconds,$randomInt,$sign"
     }
 
     private fun md5Hex(input: String): String {
@@ -656,22 +795,25 @@ class PassportRemoteClient(
     companion object {
         private const val CN_PASSPORT_APP_ID = "ddxf5qt290cg"
         private const val OS_PASSPORT_APP_ID = "ddxf6vlr1reo"
-        private const val CN_ROLE_APP_VERSION = "2.119.2"
+        internal const val CN_ROLE_APP_VERSION = "2.119.2"
         private const val CN_AUTHKEY_APP_VERSION = "2.111.0"
-        private const val OS_APP_VERSION = "4.24.0"
+        internal const val OS_APP_VERSION = "4.24.0"
 
-        // Verified salts aligned to their matching Miyoushe client versions
+        // Verified salts aligned to their matching Miyoushe / HoYoLAB client versions
+        // Referenced from Scighost/Starward (MIT License)
         private const val CN_APP_SALT1 = "24cf11fb14a84f0683e7cadf7c788ba2"
         private const val CN_LK2_SALT = "ce8dd6509bf20296fceb94793c8c10bd"
-        private const val CN_X4_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
+        internal const val CN_X4_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
+        internal const val CN_X6_SALT = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
+        internal const val OS_WEB_SALT2 = "h4c1d6ywfq5bsbnbhm1bzq7bxzzv6srt"
         private const val CN_PASSPORT_SALT = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS"
 
-        private const val CN_UA =
+        internal const val CN_UA =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 miHoYoBBS/$CN_ROLE_APP_VERSION"
         private const val CN_ROLE_UA = CN_UA
         private const val CN_AUTHKEY_UA =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 miHoYoBBS/$CN_AUTHKEY_APP_VERSION"
-        private const val OS_UA =
+        internal const val OS_UA =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 miHoYoBBSOversea/$OS_APP_VERSION"
     }
 }

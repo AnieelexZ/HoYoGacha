@@ -37,9 +37,9 @@
 - **丝滑交互与冷启动记忆**
   底部 Dock、顶部游戏分类与「统计分析 / 抽卡明细」统一采用 MIUIX 原生弹簧曲线（`PagerNavigationSpringSpec`）全宽侧滑动画；单一 `LazyColumn` 物理锁定顶部三栏与大标题模糊区，冷启动自动恢复上次退出的游戏分类与对应账号。
 - **极简体积与纯矢量图标**
-  内联实际用到的 16 个矢量图标（Apache-2.0）、替换为纯矢量自适应启动图标（支持 Android 13+/澎湃OS 单色主题图标），并开启 R8 全量代码/资源压缩与 ART Baseline Profile，单 dex 体积仅 **3.80 MB**、正式安装包约 **2.1 MiB**，Coil 头像磁盘缓存封顶 **24 MB**。
-- **纯本地离线与 fail-closed 硬件级加密**
-  抽卡记录全部保存在本地 Room 数据库（多 UID 增量合并去重，无任何开发者自有服务器或统计 SDK）；米游社 / HoYoLAB 登录凭证经 Android Keystore `AES-256-GCM` 加密保存（拒绝明文回退），不落盘临时 `authkey` 链接，并已禁用系统备份（`android:allowBackup="false"`）。
+  内联实际用到的 17 个矢量图标（Apache-2.0）、替换为纯矢量自适应启动图标（支持 Android 13+/澎湃OS 单色主题图标），并开启 R8 全量代码/资源压缩与 ART Baseline Profile，单 dex 体积仅 **3.80 MB**、正式安装包约 **2.1 MiB**，Coil 头像磁盘缓存封顶 **24 MB**。
+- **三游实时便笺与纯本地离线安全**
+  「我的」页基于米游社 / HoYoLAB 登录态实时展示原神、星铁与绝区零的体力与日常进度（支持国服防 1034 小组件回退）；抽卡记录全部保存在本地 Room 数据库（多 UID 增量合并去重，无任何开发者自有服务器或统计 SDK），登录凭证经 Android Keystore `AES-256-GCM` 加密保存（拒绝明文回退），不落盘临时 `authkey` 链接，并已禁用系统备份（`android:allowBackup="false"`）。
 
 ---
 
@@ -59,7 +59,7 @@
 
 | 方式 | 适用范围 | 说明 |
 | :--- | :--- | :--- |
-| **米游社扫码一键同步** | 国服（原神 / 绝区零一键同步） | 原生二维码登录（支持单机保存二维码并唤起米游社相册识别），凭证经 `AES-256-GCM` 加密保存，支持绑定角色隐藏与恢复 |
+| **米游社扫码一键同步** | 国服（原神 / 绝区零一键同步） | 原生二维码登录（支持单机保存二维码并唤起米游社相册识别），凭证经 `AES-256-GCM` 加密保存；支持移除不玩的角色，点击刷新按钮重新拉取完整角色列表 |
 | **内置云游戏自动抓链** | 国服（《云·星穹铁道》/《云·原神》） | 内置全屏横屏云游戏 WebView（禁用文件访问与混合内容，限制外部协议白名单），打开抽卡历史页自动拦截 `authkey` 链接并触发增量同步 |
 | **HoYoLAB 网页登录** | 国际服全游戏 | 官方内嵌网页登录自动提取凭证并本地加密保存（与云游戏 Cookie 隔离），支持一键同步 |
 | **抽卡链接 URL 同步** | 全游戏 · 全区服 | 支持粘贴含 `authkey` 的历史链接增量拉取（含官服 / B 服 / 星铁 / 绝区零 / 千星奇域），同步后不保存原始 `authkey` 链接 |
@@ -76,7 +76,7 @@
   SHA-256: 55cc8b6abe41aa368ff7ceb8d4c39505d6817ab810bdd8abffc673048b930cb6
   ```
 - **直接覆盖升级**：已安装 `v1.4.3` / `v1.4.4` 及后续 CI 正式版的用户可直接安装覆盖，数据完整保留（启动时会自动清理旧版遗留的数据库 `lastUrl` 字段）。
-- **从更早临时调试签名包升级**：请先在 App「我的 → 数据管理」中导出 UIGF JSON 备份，卸载旧版一次后安装新版，再导入备份恢复数据。
+- **从更早临时调试签名包升级**：请先在 App「关于 → UIGF 数据备份与互通」中导出 UIGF JSON 备份，卸载旧版一次后安装新版，再导入备份恢复数据。
 
 ---
 
@@ -94,13 +94,13 @@
 app/src/main/java/com/hoyogacha/app/
 ├── data/
 │   ├── local/       # Room 数据库、账号/记录实体、偏好记忆与 fail-closed Keystore 凭证存储
-│   ├── remote/      # 抽卡 API 客户端、URL 解析与安全校验、通行证客户端与头像图库
+│   ├── remote/      # 抽卡 API 客户端、实时便笺客户端、通行证客户端与头像图库
 │   └── repository/  # 数据合并、去重与迁移协调（不落盘 authkey）
 ├── domain/          # 保底/统计计算器、时间窗 50/50 歪池规则、UIGF v4.2/v4.1/v4.0 编解码
-├── model/           # 游戏、卡池与统计模型定义
+├── model/           # 游戏、卡池、实时便笺与统计模型定义
 └── ui/
     ├── components/  # 图表、头像、二维码、内联图标 AppIcons 与加固后的登录/云游戏 WebView 弹窗
-    ├── screens/     # 概览（Overview）、同步（Sync）、我的（Profile）
+    ├── screens/     # 概览（Overview）、同步（Sync）、我的（Profile）、关于（About）
     └── theme/       # 澎湃OS 配色与主题配置
 ```
 
@@ -145,7 +145,7 @@ app/src/main/java/com/hoyogacha/app/
 感谢以下开源项目与社区数据源（完整说明见 [`NOTICE`](NOTICE)）：
 
 - **UI 组件与图标**：[`compose-miuix-ui/miuix`](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）、AndroidX Material Icons（Apache-2.0，内联于 [`AppIcons.kt`](app/src/main/java/com/hoyogacha/app/ui/components/AppIcons.kt)）
-- **标准与规则参考**：[UIGF-org](https://uigf.org)（UIGF v4.2 / v4.1 / v4.0、SRGF v1.0）、[`Scighost/Starward`](https://github.com/Scighost/Starward)（MIT，参考时间窗 50/50 规则）
+- **标准与规则参考**：[UIGF-org](https://uigf.org)（UIGF v4.2 / v4.1 / v4.0、SRGF v1.0、`mihoyo-api-sdk`）、[`Scighost/Starward`](https://github.com/Scighost/Starward)（MIT，参考时间窗 50/50 规则与实时便笺接口/签名规范）
 - **运行时图标数据源**（均由客户端在运行时动态请求，**不随源码或 APK 分发**）：
   - [`Mar-7th/StarRailRes`](https://github.com/Mar-7th/StarRailRes)（AGPL-3.0，经 jsDelivr 加载）
   - [`EnkaNetwork/API-docs`](https://github.com/EnkaNetwork/API-docs) & `enka.network`
@@ -159,8 +159,8 @@ app/src/main/java/com/hoyogacha/app/
 
 - **非官方与商标声明**：本项目为非官方、免费、无广告的个人开源工具，与 **米哈游（miHoYo Co., Ltd. / Cognosphere Pte. Ltd. / HoYoverse）** 及 **小米（Xiaomi Corporation / HyperOS / 澎湃OS）** 无任何隶属、合作、赞助或授权关系。
 - **游戏素材与启动图标版权**：所有游戏名称、角色名称及运行时动态加载的图标/素材版权归米哈游所有。本仓库中的应用启动图标（`ic_launcher_*.xml`）为原创非商业同人矢量绘制，其角色 IP 版权仍归米哈游所有，不包含在 GPL-3.0 商业/商标再授权范围内（详见 [`NOTICE`](NOTICE)）。
-- **外部网络请求域名**：应用不设任何开发者自有后端，仅在用户主动同步或刷新图库时访问以下域名：
-  - 官方同步与通行证接口：`public-operation-{hk4e,hkrpg,nap}.mihoyo.com`、`public-operation-{hk4e,hkrpg,nap}-sg.hoyoverse.com`、`passport-api.miyoushe.com`、`api-takumi.miyoushe.com`、`api-takumi.mihoyo.com`、`api-account-os.hoyolab.com`、`api-account-os.hoyoverse.com`、`sr.mihoyo.com`、`ys.mihoyo.com`、`www.hoyolab.com`
+- **外部网络请求域名**：应用不设任何开发者自有后端，仅在用户主动同步、查看实时便笺或刷新图库时访问以下域名：
+  - 官方同步、实时便笺与通行证接口：`public-operation-{hk4e,hkrpg,nap}.mihoyo.com`、`public-operation-{hk4e,hkrpg,nap}-sg.hoyoverse.com`、`passport-api.miyoushe.com`、`api-takumi.miyoushe.com`、`api-takumi.mihoyo.com`、`api-takumi-record.mihoyo.com`、`public-data-api.mihoyo.com`、`api-account-os.hoyolab.com`、`api-account-os.hoyoverse.com`、`sg-act-public-api.hoyolab.com`、`sg-public-data-api.hoyoverse.com`、`sr.mihoyo.com`、`ys.mihoyo.com`、`www.hoyolab.com`
   - 图库与公开静态资源：`gi.yatta.moe`、`cdn.jsdelivr.net`、`enka.network`、`api.hakush.in`、`api-takumi-static.mihoyo.com`
 - **安全漏洞报告**：请阅读 [`SECURITY.md`](SECURITY.md)。
 

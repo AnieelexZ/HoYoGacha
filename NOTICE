@@ -35,7 +35,7 @@ artwork.
 File:
   - app/src/main/java/com/hoyogacha/app/ui/components/AppIcons.kt
 
-Contains 16 Material Rounded ImageVector path definitions extracted from
+Contains 17 Material Rounded ImageVector path definitions extracted from
 androidx.compose.material:material-icons-core and material-icons-extended.
 
   Copyright (C) The Android Open Source Project / Google LLC
@@ -73,7 +73,10 @@ Test-only dependency:
 - Scighost/Starward (MIT License)
   https://github.com/Scighost/Starward
   Reference for historical time-windowed 50/50 off-banner rules in
-  app/src/main/java/com/hoyogacha/app/domain/OffBannerRules.kt.
+  app/src/main/java/com/hoyogacha/app/domain/OffBannerRules.kt, and for
+  Game Record / Real-Time Notes (实时便笺) endpoints, DS2 signing, and
+  response schemas in
+  app/src/main/java/com/hoyogacha/app/data/remote/DailyNoteRemoteClient.kt.
 
 - Mar-7th/StarRailRes (AGPL-3.0)
   https://github.com/Mar-7th/StarRailRes
@@ -91,11 +94,15 @@ Test-only dependency:
 - Hakush.in (api.hakush.in)
   Zenless Zone Zero Bangboo metadata and fallback icons fetched at runtime.
 
-- UIGF-org (UIGF v4.2 / v4.1 / v4.0 & SRGF v1.0 specifications)
+- UIGF-org (UIGF v4.2 / v4.1 / v4.0, SRGF v1.0 & mihoyo-api-sdk schemas)
   https://uigf.org
 
-- miHoYo / HoYoverse public static Wiki endpoints
+- miHoYo / HoYoverse public static Wiki & Game Record endpoints
   https://api-takumi-static.mihoyo.com
+  https://api-takumi-record.mihoyo.com
+  https://public-data-api.mihoyo.com
+  https://sg-act-public-api.hoyolab.com
+  https://sg-public-data-api.hoyoverse.com
 
 ==============================================================================
 5. Trademark & Non-Affiliation Disclaimer

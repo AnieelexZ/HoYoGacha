@@ -37,6 +37,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.hoyogacha.app.ui.MainViewModel
 import com.hoyogacha.app.ui.UiEvent
+import com.hoyogacha.app.ui.screens.AboutScreen
 import com.hoyogacha.app.ui.screens.OverviewScreen
 import com.hoyogacha.app.ui.screens.ProfileScreen
 import com.hoyogacha.app.ui.screens.SyncScreen
@@ -71,7 +72,8 @@ private enum class AppTab(
 ) {
     OVERVIEW("概览", "抽卡概览", AppIcons.Analytics),
     SYNC("同步", "抽卡同步", AppIcons.CloudSync),
-    PROFILE("我的", "我的", AppIcons.Person)
+    PROFILE("我的", "我的", AppIcons.Person),
+    ABOUT("关于", "关于", AppIcons.Info)
 }
 
 class MainActivity : ComponentActivity() {
@@ -90,7 +92,8 @@ class MainActivity : ComponentActivity() {
                         iconRepository = app.iconRepository,
                         userPreferencesStore = app.userPreferencesStore,
                         passportSessionStore = app.passportSessionStore,
-                        passportRemoteClient = app.passportRemoteClient
+                        passportRemoteClient = app.passportRemoteClient,
+                        dailyNoteRemoteClient = app.dailyNoteRemoteClient
                     )
                 )
                 HoYoGachaRoot(viewModel = viewModel)
@@ -126,23 +129,31 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
     }
 
     LaunchedEffect(pagerState.targetPage) {
-        if (pagerState.targetPage == AppTab.SYNC.ordinal) {
-            viewModel.ensurePassportSessionsLoaded()
+        when (AppTab.entries[pagerState.targetPage]) {
+            AppTab.SYNC -> viewModel.ensurePassportSessionsLoaded()
+            AppTab.PROFILE -> {
+                viewModel.ensurePassportSessionsLoaded()
+                viewModel.loadDailyNotesIfNeeded()
+            }
+            else -> Unit
         }
     }
 
     var overviewScrollToTopTrigger by remember { mutableIntStateOf(0) }
     val syncListState = rememberLazyListState()
     val profileListState = rememberLazyListState()
+    val aboutListState = rememberLazyListState()
 
     val overviewScrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val syncScrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val profileScrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
+    val aboutScrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
 
     val activeScrollBehavior = when (currentTab) {
         AppTab.OVERVIEW -> overviewScrollBehavior
         AppTab.SYNC -> syncScrollBehavior
         AppTab.PROFILE -> profileScrollBehavior
+        AppTab.ABOUT -> aboutScrollBehavior
     }
 
     // Double-tap active Dock tab to scroll back to top
@@ -288,6 +299,17 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                                                 profileScrollBehavior.state.contentOffset = 0f
                                             }
                                         }
+
+                                        AppTab.ABOUT -> {
+                                            coroutineScope.launch {
+                                                if (aboutListState.firstVisibleItemIndex > 12) {
+                                                    aboutListState.scrollToItem(12)
+                                                }
+                                                aboutListState.animateScrollToItem(0)
+                                                aboutScrollBehavior.state.heightOffset = 0f
+                                                aboutScrollBehavior.state.contentOffset = 0f
+                                            }
+                                        }
                                     }
                                 } else {
                                     lastDockTapIndex = idx
@@ -296,12 +318,12 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             }
                         },
                         backdrop = backdrop,
-                        modifier = Modifier.widthIn(max = 264.dp)
+                        modifier = Modifier.widthIn(max = 336.dp)
                     )
                 }
             }
         ) { innerPadding ->
-            // Horizontal swipe across Overview / Sync / Profile is exclusively bound to the bottom Dock
+            // Horizontal swipe across Overview / Sync / Profile / About is exclusively bound to the bottom Dock
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = if (warmOffscreenTabs) 1 else 0,
@@ -343,7 +365,6 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                         onRefreshPassportRoles = viewModel::refreshPassportRoles,
                         onRemovePassportSession = viewModel::removePassportSession,
                         onRemoveBoundRole = viewModel::removeBoundRole,
-                        onRestoreHiddenRoles = viewModel::restoreHiddenRoles,
                         onSyncBoundRole = viewModel::syncBoundRole,
                         onSyncAllBoundRoles = viewModel::syncAllBoundRoles,
                         onStartCloudCapturedSync = viewModel::startSyncFromCapturedCloudUrl,
@@ -360,6 +381,23 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                         contentPadding = innerPadding,
                         listState = profileListState,
                         scrollBehavior = profileScrollBehavior,
+                        onNavigateToSync = { animateDockTo(AppTab.SYNC.ordinal) },
+                        onRefreshAllDailyNotes = viewModel::refreshAllDailyNotes,
+                        onRefreshSingleDailyNote = viewModel::refreshSingleDailyNote,
+                        onSwitchAccount = { game, uid ->
+                            viewModel.selectAccount(game, uid)
+                            animateDockTo(AppTab.OVERVIEW.ordinal)
+                        },
+                        onRenameAccount = viewModel::renameAccount,
+                        onDeleteAccount = viewModel::deleteAccount
+                    )
+
+                    AppTab.ABOUT -> AboutScreen(
+                        uiState = uiState,
+                        backdrop = backdrop,
+                        contentPadding = innerPadding,
+                        listState = aboutListState,
+                        scrollBehavior = aboutScrollBehavior,
                         onUigfExportVersionChange = viewModel::setUigfExportVersion,
                         onRequestImportJson = {
                             importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
@@ -377,12 +415,6 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             val ver = uiState.uigfExportVersion.versionString
                             exportLauncher.launch("uigf_${ver}_all_games_$stamp.json")
                         },
-                        onSwitchAccount = { game, uid ->
-                            viewModel.selectAccount(game, uid)
-                            animateDockTo(AppTab.OVERVIEW.ordinal)
-                        },
-                        onRenameAccount = viewModel::renameAccount,
-                        onDeleteAccount = viewModel::deleteAccount,
                         onRefreshIconCatalog = viewModel::refreshIconCatalog,
                         onLoadDemoData = viewModel::loadDemoData
                     )
