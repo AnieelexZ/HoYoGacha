@@ -1,12 +1,19 @@
 package com.hoyogacha.app
 
+import com.hoyogacha.app.data.local.BoundGameRole
+import com.hoyogacha.app.data.local.PassportRegion
+import com.hoyogacha.app.data.local.SavedPassportSession
 import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
 import com.hoyogacha.app.data.remote.PassportRemoteClient
 import com.hoyogacha.app.model.DailyNoteItemTone
+import com.hoyogacha.app.model.GameType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -269,5 +276,177 @@ class DailyNoteParserTest {
         val message = DailyNoteRemoteClient.mapErrorMessage(10035, "verify")
         assertTrue(message.contains("10035"))
         assertTrue(message.contains("安全验证"))
+    }
+
+    @Test
+    fun parseValidatedDeviceFp_requiresCode200AndRejectsZeroPlaceholder() {
+        assertEquals(
+            "38d7f2a19c4b0",
+            DailyNoteRemoteClient.parseValidatedDeviceFp(
+                """{"retcode":0,"message":"OK","data":{"code":200,"msg":"ok","device_fp":"38d7f2a19c4b0"}}"""
+            )
+        )
+        assertNull(
+            DailyNoteRemoteClient.parseValidatedDeviceFp(
+                """{"retcode":0,"message":"OK","data":{"code":403,"msg":"ext_fields invalid","device_fp":"0000000000"}}"""
+            )
+        )
+        assertNull(
+            DailyNoteRemoteClient.parseValidatedDeviceFp(
+                """{"retcode":0,"message":"OK","data":{"code":200,"msg":"ok","device_fp":"0000000000"}}"""
+            )
+        )
+        assertNull(
+            DailyNoteRemoteClient.parseValidatedDeviceFp(
+                """{"retcode":-1,"message":"fail","data":{"code":200,"device_fp":"38d7f2a19c4b0"}}"""
+            )
+        )
+    }
+
+    @Test
+    fun buildDeviceFpRequestBody_usesMatchingAndroidIdAndCompleteExtFields() {
+        val passport = PassportRemoteClient()
+        val client = DailyNoteRemoteClient(passport)
+        val uuid = "123e4567-e89b-12d3-a456-426614174000"
+
+        val bodyObj = json.parseToJsonElement(client.buildDeviceFpRequestBody(uuid)).jsonObject
+        val deviceId = bodyObj["device_id"]!!.jsonPrimitive.content
+        val bbsDeviceId = bodyObj["bbs_device_id"]!!.jsonPrimitive.content
+        val extObj = json.parseToJsonElement(bodyObj["ext_fields"]!!.jsonPrimitive.content).jsonObject
+
+        assertEquals(16, deviceId.length)
+        assertEquals(deviceId, extObj["androidId"]!!.jsonPrimitive.content)
+        assertEquals(uuid, bbsDeviceId)
+        assertEquals("2", bodyObj["platform"]!!.jsonPrimitive.content)
+        assertEquals("bbs_cn", bodyObj["app_name"]!!.jsonPrimitive.content)
+        assertTrue(extObj.containsKey("deviceInfo"))
+        assertTrue(extObj.containsKey("accelerometer"))
+        assertTrue(extObj.containsKey("oaid"))
+        assertTrue(extObj.containsKey("screenSize"))
+        assertTrue(extObj.containsKey("romCapacity"))
+    }
+
+    @Test
+    fun zzzDailyNoteAndWidgetRequests_useVerifiedHeadersAndChallengeMetadata() {
+        val passport = PassportRemoteClient()
+        val client = DailyNoteRemoteClient(passport)
+        val session = SavedPassportSession(
+            region = PassportRegion.CN_MIYOUSHE,
+            aid = "123456",
+            mid = "mid_abc",
+            stoken = "v2_stoken",
+            ltoken = "v2_ltoken",
+            cookieToken = "v2_cookie_token",
+            deviceId = "123e4567-e89b-12d3-a456-426614174000"
+        )
+        val role = BoundGameRole(
+            gameCode = GameType.ZZZ.code,
+            gameBiz = "nap_cn",
+            gameUid = "100000003",
+            nickname = "绳匠",
+            region = "prod_gf_cn",
+            regionName = "官方服",
+            level = 55
+        )
+
+        val normalReq = client.buildDailyNoteRequest(
+            session = session,
+            role = role,
+            deviceFp = "38d7f2a19c4b0",
+            challengeHeader = null
+        )
+        assertEquals(
+            "https://api-takumi-record.mihoyo.com/event/game_record_zzz/api/zzz/note?role_id=100000003&server=prod_gf_cn",
+            normalReq.url.toString()
+        )
+        assertNull(normalReq.header("DS"))
+        assertNull(normalReq.header("x-rpc-client_type"))
+        assertEquals("2", normalReq.header("x-rpc-platform"))
+        assertEquals("https://act.mihoyo.com", normalReq.header("Origin"))
+        assertEquals("https://act.mihoyo.com/", normalReq.header("Referer"))
+        assertEquals("v1.0.14_#/zzz", normalReq.header("x-rpc-page"))
+        assertEquals("v1.0.14-zzz", normalReq.header("x-rpc-tool-verison"))
+        assertEquals("38d7f2a19c4b0", normalReq.header("x-rpc-device_fp"))
+        assertTrue(normalReq.header("User-Agent")!!.contains("Build/"))
+        assertTrue(normalReq.header("User-Agent")!!.contains("miHoYoBBS/"))
+
+        val challengedReq = client.buildDailyNoteRequest(
+            session = session,
+            role = role,
+            deviceFp = "38d7f2a19c4b0",
+            challengeHeader = "verified_challenge_token"
+        )
+        assertNotNull(challengedReq.header("DS"))
+        assertEquals("5", challengedReq.header("x-rpc-client_type"))
+        assertEquals("verified_challenge_token", challengedReq.header("x-rpc-challenge"))
+        assertEquals("8", challengedReq.header("x-rpc-challenge_game"))
+        assertEquals("v1.0.14_#/zzz", challengedReq.header("x-rpc-page"))
+        assertEquals("v1.0.14-zzz", challengedReq.header("x-rpc-tool-verison"))
+
+        val createVerifyReq = client.buildCreateVerificationRequest(
+            session = session,
+            role = role,
+            deviceFp = "38d7f2a19c4b0",
+            traceId = "trace-123"
+        )
+        assertNotNull(createVerifyReq)
+        assertEquals(
+            "https://api-takumi-record.mihoyo.com/game_record/app/card/wapi/createVerification?is_high=false",
+            createVerifyReq!!.url.toString()
+        )
+        assertEquals("8", createVerifyReq.header("x-rpc-challenge_game"))
+        assertEquals("v1.0.14_#/zzz", createVerifyReq.header("x-rpc-page"))
+        assertEquals("v1.0.14-zzz", createVerifyReq.header("x-rpc-tool-verison"))
+        assertNull(createVerifyReq.header("x-rpc-challenge_path"))
+
+        val widgetReq = client.buildZzzWidgetRequest(
+            session = session,
+            deviceFp = "38d7f2a19c4b0",
+            useAppWidgetStyle = true
+        )
+        assertNotNull(widgetReq)
+        assertEquals(
+            "https://api-takumi-record.mihoyo.com/event/game_record_zzz/api/zzz/widget",
+            widgetReq!!.url.toString()
+        )
+        assertNotNull(widgetReq.header("DS"))
+        assertEquals("2", widgetReq.header("x-rpc-client_type"))
+        assertTrue(widgetReq.header("Cookie")!!.contains("stoken=v2_stoken"))
+        assertEquals("38d7f2a19c4b0", widgetReq.header("x-rpc-device_fp"))
+    }
+
+    @Test
+    fun parseZzzDailyNote_supportsWidgetFlagAndS2BountyCommissionFallback() {
+        val payload = json.parseToJsonElement(
+            """
+            {
+              "energy": {
+                "progress": {"current": 180, "max": 240},
+                "restore": 21600,
+                "day_type": 1,
+                "hour": 16,
+                "minute": 0
+              },
+              "vitality": {"current": 200, "max": 400},
+              "card_sign": "CardSignDone",
+              "vhs_sale": {"sale_state": "SaleStateDoing"},
+              "bounty_commission": {"num": 0, "total": 0},
+              "s2_bounty_commission": {"num": 3, "total": 4},
+              "weekly_task": {"cur_point": 800, "max_point": 1300}
+            }
+            """.trimIndent()
+        ).jsonObject
+
+        val note = DailyNoteRemoteClient.parseZzzDailyNote(
+            data = payload,
+            uid = "100000003",
+            nowMillis = fixedNowMillis,
+            fromWidgetFallback = true,
+            zoneId = shanghaiZone
+        )
+
+        assertTrue(note.fromWidgetFallback)
+        assertEquals("180", note.currentStamina.toString())
+        assertEquals("3/4", note.metrics.first { it.label == "悬赏委托" }.value)
     }
 }

@@ -98,7 +98,7 @@ fun GeetestVerifyWebViewDialog(
                 (function () {
                   var tip = document.getElementById("tip");
                   if (!window.initGeetest) {
-                    if (window.HoYoBridge) window.HoYoBridge.onError("验证组件加载失败，请检查网络或切换官方网页签到");
+                    if (window.HoYoBridge) window.HoYoBridge.onError("验证组件加载失败，请检查网络或打开官方网页");
                     return;
                   }
                   window.initGeetest({
@@ -108,6 +108,7 @@ fun GeetestVerifyWebViewDialog(
                     new_captcha: true,
                     product: "bind",
                     lang: "zh-cn",
+                    api_server: "api.geetest.com",
                     https: true
                   }, function (captchaObj) {
                     captchaObj.onReady(function () {
@@ -209,7 +210,7 @@ fun GeetestVerifyWebViewDialog(
                     val fallbackUrl = challenge.fallbackWebUrl
                     if (!fallbackUrl.isNullOrBlank()) {
                         TextButton(
-                            text = "打开官方网页签到",
+                            text = "打开官方网页",
                             onClick = {
                                 uriHandler.openUri(fallbackUrl)
                                 onDismiss()

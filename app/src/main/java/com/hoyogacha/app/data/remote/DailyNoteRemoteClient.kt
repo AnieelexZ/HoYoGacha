@@ -7,6 +7,7 @@ import com.hoyogacha.app.data.local.SavedPassportSession
 import com.hoyogacha.app.model.DailyNoteItemTone
 import com.hoyogacha.app.model.DailyNoteMetricRow
 import com.hoyogacha.app.model.GameType
+import com.hoyogacha.app.model.GeetestProof
 import com.hoyogacha.app.model.RoleDailyNote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -36,15 +37,35 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 data class DailyNoteFetchOutcome(
     val note: RoleDailyNote,
     val updatedSession: SavedPassportSession? = null
 )
+
+data class DailyNoteGeetestPrompt(
+    val gt: String,
+    val challenge: String,
+    val challengeGame: String,
+    val challengePage: String,
+    val toolVersion: String,
+    val origin: String,
+    val referer: String,
+    val challengeTrace: String,
+    val fallbackWebUrl: String,
+    val updatedSession: SavedPassportSession? = null
+)
+
+class DailyNoteNeedGeetestException(
+    val prompt: DailyNoteGeetestPrompt,
+    override val message: String
+) : Exception(message)
 
 /**
  * Fetches Real-Time Notes (实时便笺) for Genshin Impact, Honkai: Star Rail, and Zenless Zone Zero
@@ -54,8 +75,7 @@ data class DailyNoteFetchOutcome(
  * - Scighost/Starward (MIT License): https://github.com/Scighost/Starward
  * - UIGF-org/mihoyo-api-sdk (MIT License): https://github.com/UIGF-org/mihoyo-api-sdk
  * - seriaati/genshin.py (MIT License): https://github.com/seriaati/genshin.py (ZZZ 2.0 temple_running / auto_work fields)
- * - Ljzd-PRO/nonebot-plugin-mystool (MIT License): https://github.com/Ljzd-PRO/nonebot-plugin-mystool (CN HSR widget endpoint)
- * - AUTO-MAS-Project/AUTO-MAS (AGPL-3.0, protocol/error-code reference only, no code copied): https://github.com/AUTO-MAS-Project/AUTO-MAS
+ * - Ljzd-PRO/nonebot-plugin-mystool (MIT License): https://github.com/Ljzd-PRO/nonebot-plugin-mystool (CN widget endpoints)
  */
 class DailyNoteRemoteClient(
     private val passportRemoteClient: PassportRemoteClient,
@@ -70,39 +90,97 @@ class DailyNoteRemoteClient(
     }
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-    private val deviceFpCache = ConcurrentHashMap<PassportRegion, CachedDeviceFp>()
+    private val deviceFpCache = ConcurrentHashMap<String, CachedDeviceFp>()
+    private val deviceFpLock = Any()
+    private val verifiedChallengeBySession = ConcurrentHashMap<String, CachedVerifiedChallenge>()
 
     private data class CachedDeviceFp(
         val fp: String,
         val fetchedAtMillis: Long
     )
 
-    private data class AndroidDeviceMeta(
+    private data class CachedVerifiedChallenge(
+        val challenge: String,
+        val verifiedAtMillis: Long
+    )
+
+    private data class ApiCallResult(
+        val data: JsonObject,
+        val traceId: String
+    )
+
+    private class DailyNoteApiException(
+        val retcode: Int,
+        val traceId: String,
+        override val message: String
+    ) : Exception(message)
+
+    internal data class AndroidDeviceMeta(
+        val board: String,
         val brand: String,
+        val hardware: String,
+        val deviceType: String,
+        val display: String,
+        val hostname: String,
         val manufacturer: String,
+        val productName: String,
         val model: String,
+        val buildId: String,
+        val fingerprint: String,
+        val buildUser: String,
+        val buildTimeMillis: String,
         val osVersion: String,
         val sdkVersion: String
     )
 
-    private fun resolveDeviceMeta(): AndroidDeviceMeta {
+    internal fun resolveDeviceMeta(): AndroidDeviceMeta {
         val brand = safeBuildField { Build.BRAND } ?: "Xiaomi"
         val model = safeBuildField { Build.MODEL } ?: "2409BPN61C"
         val manufacturer = safeBuildField { Build.MANUFACTURER } ?: brand
+        val board = safeBuildField { Build.BOARD } ?: "sun"
+        val hardware = safeBuildField { Build.HARDWARE } ?: "qcom"
+        val deviceType = safeBuildField { Build.DEVICE } ?: "dada"
+        val buildId = safeBuildField { Build.ID } ?: "AQ3A.240812.002"
+        val display = safeBuildField { Build.DISPLAY } ?: "OS2.0.105.0.VOCCNXM"
+        val hostname = safeBuildField { Build.HOST } ?: "c5-miui-ota-bd118.bj"
+        val productName = safeBuildField { Build.PRODUCT } ?: deviceType
         val osVersion = safeBuildField { Build.VERSION.RELEASE } ?: "15"
         val sdkVersion = try {
             Build.VERSION.SDK_INT.takeIf { it > 0 }?.toString()
         } catch (_: Throwable) {
             null
         } ?: "35"
+        val fingerprint = safeBuildField { Build.FINGERPRINT }
+            ?: "$brand/$productName/$deviceType:$osVersion/$buildId/$display:user/release-keys"
+        val buildUser = safeBuildField { Build.USER } ?: "builder"
+        val buildTimeMillis = try {
+            Build.TIME.takeIf { it > 0L }?.toString()
+        } catch (_: Throwable) {
+            null
+        } ?: "1730246400000"
         return AndroidDeviceMeta(
+            board = board,
             brand = brand,
+            hardware = hardware,
+            deviceType = deviceType,
+            display = display,
+            hostname = hostname,
             manufacturer = manufacturer,
+            productName = productName,
             model = model,
+            buildId = buildId,
+            fingerprint = fingerprint,
+            buildUser = buildUser,
+            buildTimeMillis = buildTimeMillis,
             osVersion = osVersion,
             sdkVersion = sdkVersion
         )
     }
+
+    internal fun buildConsistentUserAgent(meta: AndroidDeviceMeta = resolveDeviceMeta()): String =
+        "Mozilla/5.0 (Linux; Android ${meta.osVersion}; ${meta.model} Build/${meta.buildId}) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 " +
+            "miHoYoBBS/${PassportRemoteClient.CN_ROLE_APP_VERSION}"
 
     internal fun addAndroidDeviceHeaders(reqBuilder: Request.Builder) {
         val meta = resolveDeviceMeta()
@@ -131,7 +209,10 @@ class DailyNoteRemoteClient(
     suspend fun fetchRoleDailyNote(
         session: SavedPassportSession,
         role: BoundGameRole,
-        allowWidgetFallback: Boolean = false
+        allowWidgetFallback: Boolean = false,
+        allowInteractiveVerify: Boolean = false,
+        geetestProof: GeetestProof? = null,
+        geetestPrompt: DailyNoteGeetestPrompt? = null
     ): Result<DailyNoteFetchOutcome> = withContext(Dispatchers.IO) {
         try {
             var activeSession = session
@@ -145,21 +226,16 @@ class DailyNoteRemoteClient(
 
             val deviceFp = getCachedDeviceFpOrEmpty(activeSession.region, activeSession.deviceId)
 
-            val data = try {
-                requestDailyNoteData(activeSession, role, deviceFp)
-            } catch (e: PassportApiException) {
-                if (e.retcode == -100 && activeSession.stoken.isNotBlank() && activeSession.mid.isNotBlank()) {
-                    val refreshed = passportRemoteClient
-                        .ensureCnWebTokens(activeSession, forceRefresh = true)
-                        .getOrThrow()
-                    activeSession = refreshed
-                    sessionUpdated = true
-                    requestDailyNoteData(activeSession, role, deviceFp)
-                } else if (isRiskVerifyRetcode(e.retcode)) {
-                    if (allowWidgetFallback &&
-                        activeSession.stoken.isNotBlank() &&
-                        (role.gameType == GameType.GENSHIN || role.gameType == GameType.STAR_RAIL)
-                    ) {
+            if (geetestProof != null && geetestPrompt != null) {
+                val verifiedChallenge = try {
+                    verifyGameRecordGeetest(
+                        session = activeSession,
+                        deviceFp = deviceFp,
+                        prompt = geetestPrompt,
+                        proof = geetestProof
+                    )
+                } catch (verifyErr: Exception) {
+                    if (allowWidgetFallback && activeSession.stoken.isNotBlank()) {
                         val widgetData = tryFetchCnWidgetFallback(activeSession, role, deviceFp)
                         if (widgetData != null) {
                             val note = parseDailyNote(
@@ -177,13 +253,72 @@ class DailyNoteRemoteClient(
                             )
                         }
                     }
-                    if (e.retcode == 10035) {
-                        deviceFpCache.remove(activeSession.region)
-                        delay(600L)
-                        val freshFp = getCachedDeviceFpOrEmpty(activeSession.region, activeSession.deviceId)
-                        requestDailyNoteData(activeSession, role, freshFp)
-                    } else {
-                        throw e
+                    throw verifyErr
+                }
+                if (verifiedChallenge.isNotBlank()) {
+                    verifiedChallengeBySession[activeSession.sessionKey] = CachedVerifiedChallenge(
+                        challenge = verifiedChallenge,
+                        verifiedAtMillis = System.currentTimeMillis()
+                    )
+                }
+            }
+
+            val activeChallenge = getFreshVerifiedChallengeOrNull(activeSession.sessionKey)
+
+            val data = try {
+                requestDailyNoteData(activeSession, role, deviceFp, activeChallenge)
+            } catch (e: DailyNoteApiException) {
+                if (e.retcode == -100 && activeSession.stoken.isNotBlank() && activeSession.mid.isNotBlank()) {
+                    val refreshed = passportRemoteClient
+                        .ensureCnWebTokens(activeSession, forceRefresh = true)
+                        .getOrThrow()
+                    activeSession = refreshed
+                    sessionUpdated = true
+                    requestDailyNoteData(activeSession, role, deviceFp, activeChallenge)
+                } else if (isRiskVerifyRetcode(e.retcode) || (geetestProof != null && e.retcode == -1)) {
+                    verifiedChallengeBySession.remove(activeSession.sessionKey)
+                    if (allowWidgetFallback && activeSession.stoken.isNotBlank()) {
+                        val widgetData = tryFetchCnWidgetFallback(activeSession, role, deviceFp)
+                        if (widgetData != null) {
+                            val note = parseDailyNote(
+                                gameType = role.gameType,
+                                data = widgetData,
+                                uid = role.gameUid,
+                                nowMillis = System.currentTimeMillis(),
+                                fromWidgetFallback = true
+                            )
+                            return@withContext Result.success(
+                                DailyNoteFetchOutcome(
+                                    note = note,
+                                    updatedSession = if (sessionUpdated) activeSession else null
+                                )
+                            )
+                        }
+                    }
+
+                    // Refresh validated DeviceFp once and retry for any risk-verify retcode (including ZZZ 10041)
+                    invalidateDeviceFp(activeSession.region, activeSession.deviceId)
+                    delay(600L)
+                    val freshFp = getCachedDeviceFpOrEmpty(activeSession.region, activeSession.deviceId)
+                    try {
+                        requestDailyNoteData(activeSession, role, freshFp, challengeHeader = null)
+                    } catch (retryErr: DailyNoteApiException) {
+                        if (allowInteractiveVerify && isRiskVerifyRetcode(retryErr.retcode)) {
+                            val prompt = tryCreateGameRecordVerification(
+                                session = activeSession,
+                                role = role,
+                                deviceFp = freshFp,
+                                traceId = retryErr.traceId.ifBlank { e.traceId },
+                                updatedSession = if (sessionUpdated) activeSession else null
+                            )
+                            if (prompt != null) {
+                                throw DailyNoteNeedGeetestException(
+                                    prompt = prompt,
+                                    message = retryErr.message
+                                )
+                            }
+                        }
+                        throw retryErr
                     }
                 } else {
                     throw e
@@ -208,26 +343,47 @@ class DailyNoteRemoteClient(
         }
     }
 
-    private fun requestDailyNoteData(
+    private fun getFreshVerifiedChallengeOrNull(sessionKey: String): String? {
+        val cached = verifiedChallengeBySession[sessionKey] ?: return null
+        if (System.currentTimeMillis() - cached.verifiedAtMillis > VERIFIED_CHALLENGE_TTL_MILLIS) {
+            verifiedChallengeBySession.remove(sessionKey)
+            return null
+        }
+        return cached.challenge.takeIf { it.isNotBlank() }
+    }
+
+    internal fun buildDailyNoteRequest(
         session: SavedPassportSession,
         role: BoundGameRole,
-        deviceFp: String
-    ): JsonObject {
+        deviceFp: String,
+        challengeHeader: String? = null
+    ): Request {
         val encodedRegion = URLEncoder.encode(role.region, StandardCharsets.UTF_8.name())
         val encodedUid = URLEncoder.encode(role.gameUid, StandardCharsets.UTF_8.name())
 
         val cookie = passportRemoteClient.buildCnWebCookieHeader(session)
         if (cookie.isBlank()) {
-            throw PassportApiException(-100, mapErrorMessage(-100, "缺少可用登录凭证"))
+            throw DailyNoteApiException(-100, "", mapErrorMessage(-100, "缺少可用登录凭证"))
         }
 
+        val ua = buildConsistentUserAgent()
         val reqBuilder = Request.Builder()
             .header("Accept", "application/json")
             .header("Cookie", cookie)
             .header("x-rpc-device_id", session.deviceId)
+            .header("x-rpc-platform", "2")
+            .header("User-Agent", ua)
 
         if (deviceFp.isNotBlank()) {
             reqBuilder.header("x-rpc-device_fp", deviceFp)
+        }
+        val meta = challengeRouteMetaFor(role.gameType)
+        if (!challengeHeader.isNullOrBlank()) {
+            reqBuilder
+                .header("x-rpc-challenge", challengeHeader)
+                .header("x-rpc-challenge_game", meta.game)
+                .header("x-rpc-page", meta.page)
+                .header("x-rpc-tool-verison", meta.toolVersion)
         }
         addAndroidDeviceHeaders(reqBuilder)
 
@@ -236,39 +392,268 @@ class DailyNoteRemoteClient(
                 val url = "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/dailyNote?role_id=$encodedUid&server=$encodedRegion"
                 reqBuilder.url(url)
                     .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X4_SALT, url))
+                    .header("Origin", "https://webstatic.mihoyo.com")
                     .header("Referer", "https://webstatic.mihoyo.com/")
                     .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
                     .header("x-rpc-client_type", "5")
                     .header("x-rpc-channel", "miyousheluodi")
                     .header("X-Requested-With", "com.mihoyo.hyperion")
-                    .header("User-Agent", PassportRemoteClient.CN_UA)
             }
 
             GameType.STAR_RAIL -> {
                 val url = "https://api-takumi-record.mihoyo.com/game_record/app/hkrpg/api/note?role_id=$encodedUid&server=$encodedRegion"
                 reqBuilder.url(url)
                     .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X4_SALT, url))
+                    .header("Origin", "https://webstatic.mihoyo.com")
                     .header("Referer", "https://webstatic.mihoyo.com/")
                     .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
                     .header("x-rpc-client_type", "5")
                     .header("x-rpc-channel", "miyousheluodi")
                     .header("X-Requested-With", "com.mihoyo.hyperion")
-                    .header("User-Agent", PassportRemoteClient.CN_UA)
             }
 
             GameType.ZZZ -> {
                 val url = "https://api-takumi-record.mihoyo.com/event/game_record_zzz/api/zzz/note?role_id=$encodedUid&server=$encodedRegion"
                 reqBuilder.url(url)
+                    .header("Origin", "https://act.mihoyo.com")
                     .header("Referer", "https://act.mihoyo.com/")
                     .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
                     .header("x-rpc-channel", "miyousheluodi")
                     .header("x-rpc-lang", "zh-cn")
                     .header("x-rpc-language", "zh-cn")
-                    .header("User-Agent", PassportRemoteClient.CN_UA)
+                    .header("X-Requested-With", "com.mihoyo.hyperion")
+                if (challengeHeader.isNullOrBlank()) {
+                    reqBuilder
+                        .header("x-rpc-page", meta.page)
+                        .header("x-rpc-tool-verison", meta.toolVersion)
+                } else {
+                    reqBuilder
+                        .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X4_SALT, url))
+                        .header("x-rpc-client_type", "5")
+                }
             }
         }
 
-        return executeApiCall(reqBuilder.get().build())
+        return reqBuilder.get().build()
+    }
+
+    private fun requestDailyNoteData(
+        session: SavedPassportSession,
+        role: BoundGameRole,
+        deviceFp: String,
+        challengeHeader: String? = null
+    ): JsonObject = executeApiCall(
+        buildDailyNoteRequest(session, role, deviceFp, challengeHeader)
+    ).data
+
+    private fun challengeRouteMetaFor(gameType: GameType): ChallengeRouteMeta = when (gameType) {
+        GameType.GENSHIN -> ChallengeRouteMeta(
+            game = "2",
+            page = "v4.1.5-ys_#ys",
+            toolVersion = "v4.1.5-ys",
+            origin = "https://webstatic.mihoyo.com",
+            referer = "https://webstatic.mihoyo.com/",
+            fallbackWebUrl = "https://webstatic.mihoyo.com/app/community-game-records/index.html"
+        )
+
+        GameType.STAR_RAIL -> ChallengeRouteMeta(
+            game = "6",
+            page = "v1.4.1-rpg_#/rpg",
+            toolVersion = "v1.4.1-rpg",
+            origin = "https://webstatic.mihoyo.com",
+            referer = "https://webstatic.mihoyo.com/",
+            fallbackWebUrl = "https://webstatic.mihoyo.com/app/community-game-records/rpg/index.html"
+        )
+
+        GameType.ZZZ -> ChallengeRouteMeta(
+            game = "8",
+            page = "v1.0.14_#/zzz",
+            toolVersion = "v1.0.14-zzz",
+            origin = "https://act.mihoyo.com",
+            referer = "https://act.mihoyo.com/",
+            fallbackWebUrl = "https://act.mihoyo.com/app/zzz-game-record/index.html"
+        )
+    }
+
+    internal fun buildCreateVerificationRequest(
+        session: SavedPassportSession,
+        role: BoundGameRole,
+        deviceFp: String,
+        traceId: String
+    ): Request? {
+        val cookie = passportRemoteClient.buildCnWebCookieHeader(session)
+        if (cookie.isBlank()) return null
+
+        val meta = challengeRouteMetaFor(role.gameType)
+        val url = "https://api-takumi-record.mihoyo.com/game_record/app/card/wapi/createVerification?is_high=false"
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("Cookie", cookie)
+            .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X4_SALT, url))
+            .header("Origin", meta.origin)
+            .header("Referer", meta.referer)
+            .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
+            .header("x-rpc-client_type", "5")
+            .header("x-rpc-channel", "miyousheluodi")
+            .header("x-rpc-platform", "2")
+            .header("x-rpc-device_id", session.deviceId)
+            .header("x-rpc-challenge_game", meta.game)
+            .header("x-rpc-page", meta.page)
+            .header("x-rpc-tool-verison", meta.toolVersion)
+            .header("X-Requested-With", "com.mihoyo.hyperion")
+            .header("User-Agent", buildConsistentUserAgent())
+
+        if (deviceFp.isNotBlank()) {
+            reqBuilder.header("x-rpc-device_fp", deviceFp)
+        }
+        if (traceId.isNotBlank()) {
+            reqBuilder.header("x-rpc-challenge_trace", traceId)
+        }
+        addAndroidDeviceHeaders(reqBuilder)
+        return reqBuilder.get().build()
+    }
+
+    private fun tryCreateGameRecordVerification(
+        session: SavedPassportSession,
+        role: BoundGameRole,
+        deviceFp: String,
+        traceId: String,
+        updatedSession: SavedPassportSession?
+    ): DailyNoteGeetestPrompt? {
+        return try {
+            val req = buildCreateVerificationRequest(session, role, deviceFp, traceId) ?: return null
+            val meta = challengeRouteMetaFor(role.gameType)
+            val data = executeApiCall(req).data
+            val gt = data.str("gt")
+            val challenge = data.str("challenge")
+            if (gt.isBlank() || challenge.isBlank()) return null
+
+            DailyNoteGeetestPrompt(
+                gt = gt,
+                challenge = challenge,
+                challengeGame = meta.game,
+                challengePage = meta.page,
+                toolVersion = meta.toolVersion,
+                origin = meta.origin,
+                referer = meta.referer,
+                challengeTrace = traceId,
+                fallbackWebUrl = meta.fallbackWebUrl,
+                updatedSession = updatedSession
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal fun buildVerifyVerificationRequest(
+        session: SavedPassportSession,
+        deviceFp: String,
+        prompt: DailyNoteGeetestPrompt,
+        proof: GeetestProof
+    ): Request {
+        val cookie = passportRemoteClient.buildCnWebCookieHeader(session)
+        if (cookie.isBlank()) {
+            throw DailyNoteApiException(-100, "", mapErrorMessage(-100, "缺少可用登录凭证"))
+        }
+        val url = "https://api-takumi-record.mihoyo.com/game_record/app/card/wapi/verifyVerification"
+        val seccode = proof.seccode.ifBlank { "${proof.validate}|jordan" }
+        val body = buildJsonObject {
+            put("geetest_challenge", proof.challenge)
+            put("geetest_validate", proof.validate)
+            put("geetest_seccode", seccode)
+        }.toString()
+
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("Cookie", cookie)
+            .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X4_SALT, url, body = body))
+            .header("Origin", prompt.origin)
+            .header("Referer", prompt.referer)
+            .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
+            .header("x-rpc-client_type", "5")
+            .header("x-rpc-channel", "miyousheluodi")
+            .header("x-rpc-platform", "2")
+            .header("x-rpc-device_id", session.deviceId)
+            .header("x-rpc-challenge_game", prompt.challengeGame)
+            .header("x-rpc-page", prompt.challengePage)
+            .header("x-rpc-tool-verison", prompt.toolVersion)
+            .header("X-Requested-With", "com.mihoyo.hyperion")
+            .header("User-Agent", buildConsistentUserAgent())
+            .post(body.toRequestBody(jsonMediaType))
+
+        if (deviceFp.isNotBlank()) {
+            reqBuilder.header("x-rpc-device_fp", deviceFp)
+        }
+        if (prompt.challengeTrace.isNotBlank()) {
+            reqBuilder.header("x-rpc-challenge_trace", prompt.challengeTrace)
+        }
+        addAndroidDeviceHeaders(reqBuilder)
+        return reqBuilder.build()
+    }
+
+    private fun verifyGameRecordGeetest(
+        session: SavedPassportSession,
+        deviceFp: String,
+        prompt: DailyNoteGeetestPrompt,
+        proof: GeetestProof
+    ): String {
+        val req = buildVerifyVerificationRequest(session, deviceFp, prompt, proof)
+        val data = executeApiCall(req, stageLabel = "安全验证校验").data
+        return data.str("challenge").ifBlank { proof.challenge }
+    }
+
+    private data class ChallengeRouteMeta(
+        val game: String,
+        val page: String,
+        val toolVersion: String,
+        val origin: String,
+        val referer: String,
+        val fallbackWebUrl: String
+    )
+
+    internal fun buildZzzWidgetRequest(
+        session: SavedPassportSession,
+        deviceFp: String,
+        useAppWidgetStyle: Boolean = true
+    ): Request? {
+        val cookie = passportRemoteClient.buildCnStokenCookieHeader(session)
+        if (cookie.isBlank()) return null
+        val url = "https://api-takumi-record.mihoyo.com/event/game_record_zzz/api/zzz/widget"
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("Cookie", cookie)
+            .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
+            .header("x-rpc-channel", "miyousheluodi")
+            .header("x-rpc-device_id", session.deviceId)
+            .header("X-Requested-With", "com.mihoyo.hyperion")
+            .header("User-Agent", buildConsistentUserAgent())
+
+        if (deviceFp.isNotBlank()) {
+            reqBuilder.header("x-rpc-device_fp", deviceFp)
+        }
+        addAndroidDeviceHeaders(reqBuilder)
+
+        if (useAppWidgetStyle) {
+            reqBuilder
+                .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X6_SALT, url))
+                .header("Origin", "https://app.mihoyo.com")
+                .header("Referer", "https://app.mihoyo.com/")
+                .header("x-rpc-client_type", "2")
+                .header("x-rpc-verify_key", "bll8iq97cem8")
+                .header("x-rpc-app_id", "bll8iq97cem8")
+        } else {
+            reqBuilder
+                .header("Origin", "https://act.mihoyo.com")
+                .header("Referer", "https://act.mihoyo.com/")
+                .header("x-rpc-platform", "2")
+                .header("x-rpc-page", "v1.0.14_#/zzz")
+                .header("x-rpc-lang", "zh-cn")
+                .header("x-rpc-language", "zh-cn")
+        }
+        return reqBuilder.get().build()
     }
 
     private fun tryFetchCnWidgetFallback(
@@ -278,6 +663,27 @@ class DailyNoteRemoteClient(
     ): JsonObject? {
         val cookie = passportRemoteClient.buildCnStokenCookieHeader(session)
         if (cookie.isBlank()) return null
+
+        if (role.gameType == GameType.ZZZ) {
+            val primaryReq = buildZzzWidgetRequest(session, deviceFp, useAppWidgetStyle = true)
+            if (primaryReq != null) {
+                val primaryData = try {
+                    executeApiCall(primaryReq).data
+                } catch (_: Exception) {
+                    null
+                }
+                if (primaryData != null) return primaryData
+            }
+            val secondaryReq = buildZzzWidgetRequest(session, deviceFp, useAppWidgetStyle = false)
+            if (secondaryReq != null) {
+                return try {
+                    executeApiCall(secondaryReq).data
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            return null
+        }
 
         val reqBuilder = when (role.gameType) {
             GameType.GENSHIN -> {
@@ -321,41 +727,180 @@ class DailyNoteRemoteClient(
         }
 
         return try {
-            executeApiCall(reqBuilder.get().build())
+            executeApiCall(reqBuilder.get().build()).data
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun executeApiCall(req: Request): JsonObject {
+    private fun executeApiCall(req: Request, stageLabel: String = "获取实时便笺"): ApiCallResult {
         httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
+            val traceId = resp.header("x-trace-id").orEmpty()
             if (!resp.isSuccessful) {
-                throw PassportApiException(resp.code, "获取实时便笺失败 (HTTP ${resp.code})")
+                throw DailyNoteApiException(resp.code, traceId, "${stageLabel}失败 (HTTP ${resp.code})")
             }
             val root = json.parseToJsonElement(raw).jsonObject
             val retcode = root["retcode"]?.jsonPrimitive?.intOrNull ?: -1
             if (retcode != 0) {
-                val msg = root["message"]?.jsonPrimitive?.contentOrNull ?: "请求失败"
-                throw PassportApiException(retcode, mapErrorMessage(retcode, msg))
+                val msg = root["message"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "${stageLabel}失败"
+                throw DailyNoteApiException(retcode, traceId, mapErrorMessage(retcode, msg))
             }
-            return root["data"]?.jsonObject
-                ?: throw PassportApiException(-1, "实时便笺返回数据为空")
+            val data = root["data"]?.jsonObject
+                ?: throw DailyNoteApiException(-1, traceId, "${stageLabel}返回数据为空")
+            return ApiCallResult(data = data, traceId = traceId)
         }
     }
 
-    internal fun getCachedDeviceFpOrEmpty(region: PassportRegion, deviceId: String): String {
-        val now = System.currentTimeMillis()
-        val cached = deviceFpCache[region]
-        if (cached != null && cached.fp.isNotBlank() && (now - cached.fetchedAtMillis) < DEVICE_FP_TTL_MILLIS) {
-            return cached.fp
-        }
-        val fp = fetchDeviceFpOrEmpty(region, deviceId)
-        if (fp.isNotBlank()) {
-            deviceFpCache[region] = CachedDeviceFp(fp = fp, fetchedAtMillis = now)
-        }
-        return fp
+    private fun deviceFpCacheKey(region: PassportRegion, deviceId: String): String =
+        "${region.code}::$deviceId"
+
+    private fun invalidateDeviceFp(region: PassportRegion, deviceId: String) {
+        deviceFpCache.remove(deviceFpCacheKey(region, deviceId))
     }
+
+    internal fun getCachedDeviceFpOrEmpty(region: PassportRegion, deviceId: String): String {
+        val key = deviceFpCacheKey(region, deviceId)
+        val now = System.currentTimeMillis()
+        val existing = deviceFpCache[key]
+        if (existing != null && isValidDeviceFp(existing.fp) && (now - existing.fetchedAtMillis) < DEVICE_FP_TTL_MILLIS) {
+            return existing.fp
+        }
+        return synchronized(deviceFpLock) {
+            val recheck = deviceFpCache[key]
+            val currentNow = System.currentTimeMillis()
+            if (recheck != null && isValidDeviceFp(recheck.fp) && (currentNow - recheck.fetchedAtMillis) < DEVICE_FP_TTL_MILLIS) {
+                return@synchronized recheck.fp
+            }
+            val fp = fetchDeviceFpOrEmpty(region, deviceId)
+            if (isValidDeviceFp(fp)) {
+                deviceFpCache[key] = CachedDeviceFp(fp = fp, fetchedAtMillis = currentNow)
+                fp
+            } else {
+                ""
+            }
+        }
+    }
+
+    internal fun buildDeviceFpRequestBody(
+        deviceId: String,
+        meta: AndroidDeviceMeta = resolveDeviceMeta(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        val androidId = deriveAndroidId(deviceId)
+        val oaid = UUID.nameUUIDFromBytes("oaid:$deviceId".toByteArray(StandardCharsets.UTF_8)).toString()
+        val vaid = passportRemoteClient.md5Hex("vaid:$deviceId")
+        val sdCapacity = 469679
+        val sdRemain = (sdCapacity * Random.nextDouble(0.35, 0.65)).toInt()
+        val batteryStatus = Random.nextInt(35, 96)
+        val chargeStatus = if (batteryStatus < 50) 1 else 0
+        val installTimeDiff = nowMillis - Random.nextLong(14L * 24 * 3600 * 1000, 120L * 24 * 3600 * 1000)
+
+        val ax = Random.nextDouble(-0.8, 0.8)
+        val ay = Random.nextDouble(-0.8, 0.8)
+        val az = Random.nextDouble(0.4, 1.0)
+        val aLen = sqrt(ax * ax + ay * ay + az * az).coerceAtLeast(1e-6)
+        val gMag = Random.nextDouble(9.65, 9.85)
+        val accelerometer = String.format(
+            Locale.US,
+            "%.9fx%.9fx%.9f",
+            ax / aLen * gMag,
+            ay / aLen * gMag,
+            az / aLen * gMag
+        )
+
+        val mx = Random.nextDouble(-1.0, 1.0)
+        val my = Random.nextDouble(-1.0, 1.0)
+        val mz = Random.nextDouble(-1.0, 1.0)
+        val mLen = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-6)
+        val mMag = Random.nextDouble(40.0, 58.0)
+        val magnetometer = String.format(
+            Locale.US,
+            "%.4fx%.4fx%.4f",
+            mx / mLen * mMag,
+            my / mLen * mMag,
+            mz / mLen * mMag
+        )
+
+        val gyroscope = String.format(
+            Locale.US,
+            "%.6fx%.6fx%.6f",
+            Random.nextDouble(-0.015, 0.015),
+            Random.nextDouble(-0.015, 0.015),
+            Random.nextDouble(-0.015, 0.015)
+        )
+
+        val extFields = buildJsonObject {
+            put("androidId", androidId)
+            put("serialNumber", "unknown")
+            put("board", meta.board)
+            put("brand", meta.brand)
+            put("hardware", meta.hardware)
+            put("cpuType", "arm64-v8a")
+            put("deviceType", meta.deviceType)
+            put("display", meta.display)
+            put("hostname", meta.hostname)
+            put("manufacturer", meta.manufacturer)
+            put("productName", meta.productName)
+            put("model", meta.model)
+            put("deviceInfo", meta.fingerprint)
+            put("sdkVersion", meta.sdkVersion)
+            put("osVersion", meta.osVersion)
+            put("devId", "REL")
+            put("buildTags", "release-keys")
+            put("buildType", "user")
+            put("buildUser", meta.buildUser)
+            put("buildTime", meta.buildTimeMillis)
+            put("screenSize", "1200x2670")
+            put("vendor", "中国移动")
+            put("romCapacity", "512")
+            put("ramCapacity", sdCapacity.toString())
+            put("appMemory", "512")
+            put("isTablet", 0)
+            put("simState", 5)
+            put("ui_mode", "UI_MODE_TYPE_NORMAL")
+            put("sdCapacity", sdCapacity)
+            put("hasKeyboard", 0)
+            put("appInstallTimeDiff", installTimeDiff)
+            put("appUpdateTimeDiff", installTimeDiff)
+            put("deviceName", "${meta.manufacturer} ${meta.model}".trim())
+            put("oaid", oaid)
+            put("vaid", vaid)
+            put("aaid", "")
+            put("packageName", "com.mihoyo.hyperion")
+            put("packageVersion", "2.44.0")
+            put("networkType", "WiFi")
+            put("romRemain", Random.nextInt(96, 320).toString())
+            put("ramRemain", sdRemain.toString())
+            put("accelerometer", accelerometer)
+            put("magnetometer", magnetometer)
+            put("gyroscope", gyroscope)
+            put("sdRemain", sdRemain)
+            put("ringMode", 2)
+            put("isAirMode", 0)
+            put("batteryStatus", batteryStatus)
+            put("chargeStatus", chargeStatus)
+            put("isRoot", 0)
+            put("debugStatus", 0)
+            put("proxyStatus", 0)
+            put("emulatorStatus", 0)
+            put("isMockLocation", 0)
+        }.toString()
+
+        return buildJsonObject {
+            put("device_id", androidId)
+            put("seed_id", UUID.randomUUID().toString())
+            put("seed_time", nowMillis.toString())
+            put("platform", "2")
+            put("device_fp", Random.nextLong(1_000_000_000L, 9_999_999_999L).toString())
+            put("app_name", "bbs_cn")
+            put("ext_fields", extFields)
+            put("bbs_device_id", deviceId)
+        }.toString()
+    }
+
+    private fun deriveAndroidId(deviceId: String): String =
+        passportRemoteClient.md5Hex("androidId:$deviceId").take(16)
 
     private fun fetchDeviceFpOrEmpty(
         @Suppress("UNUSED_PARAMETER") region: PassportRegion,
@@ -363,51 +908,19 @@ class DailyNoteRemoteClient(
     ): String {
         return try {
             val endpoint = "https://public-data-api.mihoyo.com/device-fp/api/getFp"
-            val meta = resolveDeviceMeta()
-
-            val extFields = buildJsonObject {
-                put("androidId", deviceId.replace("-", "").take(16).padEnd(16, '0'))
-                put("brand", meta.brand)
-                put("manufacturer", meta.manufacturer)
-                put("model", meta.model)
-                put("osVersion", meta.osVersion)
-                put("sdkVersion", meta.sdkVersion)
-                put("cpuType", "arm64-v8a")
-                put("serialNumber", "unknown")
-                put("devId", "REL")
-                put("buildTags", "release-keys")
-                put("buildType", "user")
-                put("packageName", "com.mihoyo.hyperion")
-                put("packageVersion", "2.44.0")
-                put("networkType", "WiFi")
-                put("isRoot", 0)
-                put("debugStatus", 0)
-                put("proxyStatus", 0)
-                put("emulatorStatus", 0)
-                put("isMockLocation", 0)
-            }.toString()
-
-            val body = buildJsonObject {
-                put("device_id", deviceId)
-                put("seed_id", UUID.randomUUID().toString())
-                put("seed_time", System.currentTimeMillis().toString())
-                put("platform", "2")
-                put("device_fp", Random.nextLong(1_000_000_000L, 9_999_999_999L).toString())
-                put("app_name", "bbs_cn")
-                put("ext_fields", extFields)
-                put("bbs_device_id", deviceId)
-            }.toString()
+            val body = buildDeviceFpRequestBody(deviceId = deviceId)
 
             val req = Request.Builder()
                 .url(endpoint)
+                .header("Accept", "application/json")
+                .header("User-Agent", buildConsistentUserAgent())
                 .post(body.toRequestBody(jsonMediaType))
                 .build()
 
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use ""
-                val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
-                if (root["retcode"]?.jsonPrimitive?.intOrNull != 0) return@use ""
-                root["data"]?.jsonObject?.get("device_fp")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val raw = resp.body?.string().orEmpty()
+                parseValidatedDeviceFp(raw).orEmpty()
             }
         } catch (_: Exception) {
             ""
@@ -424,15 +937,35 @@ class DailyNoteRemoteClient(
 
     companion object {
         private const val DEVICE_FP_TTL_MILLIS = 12L * 3600L * 1000L
+        private const val VERIFIED_CHALLENGE_TTL_MILLIS = 10L * 60L * 1000L
+        private val VALID_DEVICE_FP_REGEX = Regex("^[A-Za-z0-9]{6,64}$")
+        private val DEVICE_FP_JSON = Json { ignoreUnknownKeys = true; isLenient = true }
         private val RISK_VERIFY_RETCODES = setOf(1034, 5003, 10035, 10041)
         private val TIME_HH_MM = DateTimeFormatter.ofPattern("HH:mm")
         private val DATE_M_D = DateTimeFormatter.ofPattern("M月d日")
 
         internal fun isRiskVerifyRetcode(retcode: Int): Boolean = retcode in RISK_VERIFY_RETCODES
 
+        internal fun isValidDeviceFp(fp: String): Boolean {
+            val trimmed = fp.trim()
+            return VALID_DEVICE_FP_REGEX.matches(trimmed) && !trimmed.all { it == '0' }
+        }
+
+        internal fun parseValidatedDeviceFp(rawBody: String): String? = try {
+            val root = DEVICE_FP_JSON.parseToJsonElement(rawBody).jsonObject
+            if (root["retcode"]?.jsonPrimitive?.intOrNull != 0) return null
+            val data = root["data"]?.jsonObject ?: return null
+            val dataCode = data["code"]?.jsonPrimitive?.intOrNull
+            if (dataCode != null && dataCode != 200) return null
+            val fp = data["device_fp"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            fp.takeIf { isValidDeviceFp(it) }
+        } catch (_: Exception) {
+            null
+        }
+
         internal fun mapErrorMessage(retcode: Int, rawMessage: String): String = when (retcode) {
             10102 -> "该角色未在米游社开启实时便笺权限，请在米游社 App 战绩页开启实时便笺开关"
-            1034, 5003, 10035, 10041 -> "触发米游社安全验证 ($retcode)，请稍后重试或打开米游社 App 查看一次实时便笺后再刷新"
+            1034, 5003, 10035, 10041 -> "触发米游社安全验证 ($retcode)，请稍后点击右上角刷新，或打开米游社 App 查看一次实时便笺后再刷新"
             -100, 10001 -> "通行证登录态已失效，请前往「同步」页重新扫码登录"
             10104 -> "角色信息不存在或尚未开启战绩数据"
             else -> "$rawMessage ($retcode)"
@@ -447,7 +980,7 @@ class DailyNoteRemoteClient(
         ): RoleDailyNote = when (gameType) {
             GameType.GENSHIN -> parseGenshinDailyNote(data, uid, nowMillis, fromWidgetFallback)
             GameType.STAR_RAIL -> parseStarRailDailyNote(data, uid, nowMillis, fromWidgetFallback)
-            GameType.ZZZ -> parseZzzDailyNote(data, uid, nowMillis)
+            GameType.ZZZ -> parseZzzDailyNote(data, uid, nowMillis, fromWidgetFallback)
         }
 
         internal fun parseGenshinDailyNote(
@@ -717,6 +1250,7 @@ class DailyNoteRemoteClient(
             data: JsonObject,
             uid: String,
             nowMillis: Long,
+            fromWidgetFallback: Boolean = false,
             zoneId: ZoneId = ZoneId.systemDefault()
         ): RoleDailyNote {
             val energy = data["energy"] as? JsonObject
@@ -776,8 +1310,14 @@ class DailyNoteRemoteClient(
                 )
             }
 
-            // 4. 零号空洞悬赏委托
-            val bounty = data["bounty_commission"] as? JsonObject
+            // 4. 零号空洞悬赏委托（兼容小组件 s2_bounty_commission）
+            val primaryBounty = data["bounty_commission"] as? JsonObject
+            val s2Bounty = data["s2_bounty_commission"] as? JsonObject
+            val bounty = when {
+                primaryBounty != null && primaryBounty.int("total") > 0 -> primaryBounty
+                s2Bounty != null && s2Bounty.int("total") > 0 -> s2Bounty
+                else -> primaryBounty ?: s2Bounty
+            }
             if (bounty != null) {
                 val num = bounty.int("num")
                 val total = bounty.int("total")
@@ -862,7 +1402,7 @@ class DailyNoteRemoteClient(
                 isStaminaFull = isFull,
                 metrics = metrics,
                 fetchedAtMillis = nowMillis,
-                fromWidgetFallback = false
+                fromWidgetFallback = fromWidgetFallback
             )
         }
 

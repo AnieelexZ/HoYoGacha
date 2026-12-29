@@ -604,8 +604,9 @@ class PassportRemoteClient(
     internal fun createGameRecordDs2(
         salt: String,
         url: String,
+        body: String = "",
         timestampSeconds: Long = System.currentTimeMillis() / 1000L,
-        randomInt: Int = 100000 + secureRandom.nextInt(100001)
+        randomInt: Int = 100001 + secureRandom.nextInt(100000)
     ): String {
         val queryIdx = url.indexOf('?')
         val sortedQuery = if (queryIdx >= 0 && url.length > queryIdx + 1) {
@@ -618,11 +619,11 @@ class PassportRemoteClient(
         } else {
             ""
         }
-        val sign = md5Hex("salt=$salt&t=$timestampSeconds&r=$randomInt&b=&q=$sortedQuery")
+        val sign = md5Hex("salt=$salt&t=$timestampSeconds&r=$randomInt&b=$body&q=$sortedQuery")
         return "$timestampSeconds,$randomInt,$sign"
     }
 
-    private fun md5Hex(input: String): String {
+    internal fun md5Hex(input: String): String {
         val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(StandardCharsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }

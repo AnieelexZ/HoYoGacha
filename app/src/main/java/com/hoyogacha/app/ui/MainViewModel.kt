@@ -16,6 +16,8 @@ import com.hoyogacha.app.data.local.UserPreferencesStore
 import com.hoyogacha.app.data.remote.AppUpdateChecker
 import com.hoyogacha.app.data.remote.AppUpdateState
 import com.hoyogacha.app.data.remote.CheckInRemoteClient
+import com.hoyogacha.app.data.remote.DailyNoteGeetestPrompt
+import com.hoyogacha.app.data.remote.DailyNoteNeedGeetestException
 import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
 import com.hoyogacha.app.data.remote.GachaUrlParser
 import com.hoyogacha.app.data.remote.GameSignOutcome
@@ -158,6 +160,13 @@ class MainViewModel(
         val role: BoundGameRole
     )
 
+    private data class PausedDailyNoteVerify(
+        val session: SavedPassportSession,
+        val role: BoundGameRole,
+        val prompt: DailyNoteGeetestPrompt,
+        val previous: RoleDailyNote?
+    )
+
     private val initialSelection = userPreferencesStore.loadSelection()
     private val selectedGameFlow = MutableStateFlow(initialSelection.selectedGame)
     private val selectedUidByGameFlow = MutableStateFlow(initialSelection.selectedUidByGame)
@@ -188,6 +197,7 @@ class MainViewModel(
     private var checkInJob: Job? = null
     private var pendingBatchQueue: List<CheckInTarget> = emptyList()
     private var pausedTargetForGeetest: CheckInTarget? = null
+    private var pausedDailyNoteForGeetest: PausedDailyNoteVerify? = null
     private var lastCheckInInfoQueryDateKey: String = ""
 
     @Volatile
@@ -744,6 +754,7 @@ class MainViewModel(
 
             if (lastCheckInInfoQueryDateKey == todayKey) return@launch
             lastCheckInInfoQueryDateKey = todayKey
+            delay(400L)
 
             val targets = sessions.flatMap { session ->
                 session.boundRoles.map { role -> session to role }
@@ -1091,6 +1102,25 @@ class MainViewModel(
     }
 
     fun submitGeetestProof(proof: GeetestProof) {
+        val pausedDailyNote = pausedDailyNoteForGeetest
+        if (pausedDailyNote != null) {
+            pendingGeetestChallengeFlow.value = null
+            pausedDailyNoteForGeetest = null
+            viewModelScope.launch(Dispatchers.IO) {
+                val latestSession = passportSessionStore.sessions.value
+                    .firstOrNull { it.sessionKey == pausedDailyNote.session.sessionKey }
+                    ?: pausedDailyNote.session
+                fetchDailyNoteInternal(
+                    session = latestSession,
+                    role = pausedDailyNote.role,
+                    allowInteractiveVerify = false,
+                    geetestProof = proof,
+                    geetestPrompt = pausedDailyNote.prompt
+                )
+            }
+            return
+        }
+
         val paused = pausedTargetForGeetest ?: return
         pendingGeetestChallengeFlow.value = null
         pausedTargetForGeetest = null
@@ -1100,6 +1130,20 @@ class MainViewModel(
     }
 
     fun cancelGeetestChallenge() {
+        val pausedDailyNote = pausedDailyNoteForGeetest
+        if (pausedDailyNote != null) {
+            pendingGeetestChallengeFlow.value = null
+            pausedDailyNoteForGeetest = null
+            val key = dailyNoteKey(pausedDailyNote.session.sessionKey, pausedDailyNote.role.roleKey)
+            dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (
+                key to RoleDailyNoteState.Error(
+                    message = "已取消安全验证，点击右上角刷新可重新验证",
+                    previous = pausedDailyNote.previous
+                )
+            )
+            return
+        }
+
         val paused = pausedTargetForGeetest
         pendingGeetestChallengeFlow.value = null
         pausedTargetForGeetest = null
@@ -1237,7 +1281,7 @@ class MainViewModel(
                 keys = targets.map { (session, role) -> dailyNoteKey(session.sessionKey, role.roleKey) },
                 timestampMillis = now
             )
-            launchDailyNoteBatch(targets)
+            launchDailyNoteBatch(targets, allowInteractiveVerify = false)
         }
     }
 
@@ -1254,11 +1298,14 @@ class MainViewModel(
                 return@launch
             }
             dailyNoteBatchJob?.cancel()
-            launchDailyNoteBatch(targets)
+            launchDailyNoteBatch(targets, allowInteractiveVerify = true)
         }
     }
 
-    private fun launchDailyNoteBatch(targets: List<Pair<SavedPassportSession, BoundGameRole>>) {
+    private fun launchDailyNoteBatch(
+        targets: List<Pair<SavedPassportSession, BoundGameRole>>,
+        allowInteractiveVerify: Boolean
+    ) {
         dailyNoteBatchJob = viewModelScope.launch(Dispatchers.IO) {
             isRefreshingAllDailyNotesFlow.value = true
             try {
@@ -1266,9 +1313,13 @@ class MainViewModel(
                     if (!isActive) return@launch
                     val latestSession = passportSessionStore.sessions.value
                         .firstOrNull { it.sessionKey == session.sessionKey } ?: session
-                    fetchDailyNoteInternal(latestSession, role)
+                    fetchDailyNoteInternal(
+                        session = latestSession,
+                        role = role,
+                        allowInteractiveVerify = allowInteractiveVerify
+                    )
                     if (index < targets.lastIndex) {
-                        delay(250L)
+                        delay(500L)
                     }
                 }
             } finally {
@@ -1283,11 +1334,21 @@ class MainViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val latestSession = passportSessionStore.sessions.value
                 .firstOrNull { it.sessionKey == session.sessionKey } ?: session
-            fetchDailyNoteInternal(latestSession, role)
+            fetchDailyNoteInternal(
+                session = latestSession,
+                role = role,
+                allowInteractiveVerify = true
+            )
         }
     }
 
-    private suspend fun fetchDailyNoteInternal(session: SavedPassportSession, role: BoundGameRole) {
+    private suspend fun fetchDailyNoteInternal(
+        session: SavedPassportSession,
+        role: BoundGameRole,
+        allowInteractiveVerify: Boolean = false,
+        geetestProof: GeetestProof? = null,
+        geetestPrompt: DailyNoteGeetestPrompt? = null
+    ) {
         val key = dailyNoteKey(session.sessionKey, role.roleKey)
         val previous = when (val prevState = dailyNotesByKeyFlow.value[key]) {
             is RoleDailyNoteState.Success -> prevState.note
@@ -1301,7 +1362,10 @@ class MainViewModel(
         dailyNoteRemoteClient.fetchRoleDailyNote(
             session = session,
             role = role,
-            allowWidgetFallback = allowWidgetFallback
+            allowWidgetFallback = allowWidgetFallback,
+            allowInteractiveVerify = allowInteractiveVerify,
+            geetestProof = geetestProof,
+            geetestPrompt = geetestPrompt
         ).onSuccess { outcome ->
             val updatedSession = outcome.updatedSession
             if (updatedSession != null) {
@@ -1314,6 +1378,28 @@ class MainViewModel(
             )
             dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (key to RoleDailyNoteState.Success(outcome.note))
         }.onFailure { err ->
+            if (err is DailyNoteNeedGeetestException && pendingGeetestChallengeFlow.value == null) {
+                err.prompt.updatedSession?.let {
+                    passportSessionStore.upsertSession(it, preserveHiddenRoles = true)
+                }
+                pausedDailyNoteForGeetest = PausedDailyNoteVerify(
+                    session = err.prompt.updatedSession ?: session,
+                    role = role,
+                    prompt = err.prompt,
+                    previous = previous
+                )
+                pendingGeetestChallengeFlow.value = GeetestChallengeRequest(
+                    targetKey = key,
+                    title = "${role.gameType.shortName} · 实时便笺安全验证",
+                    subtitle = "${role.displayName} (UID ${role.gameUid}) 触发米游社人机验证，完成后自动刷新便笺",
+                    gt = err.prompt.gt,
+                    challenge = err.prompt.challenge,
+                    fallbackWebUrl = err.prompt.fallbackWebUrl,
+                    sessionKey = session.sessionKey,
+                    gameType = role.gameType,
+                    roleKey = role.roleKey
+                )
+            }
             dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (
                 key to RoleDailyNoteState.Error(
                     message = err.message ?: "获取实时便笺失败，请稍后重试",

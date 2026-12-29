@@ -57,6 +57,7 @@ import com.hoyogacha.app.ui.MainUiState
 import com.hoyogacha.app.ui.components.AppIcons
 import com.hoyogacha.app.ui.components.HyperPillChip
 import com.hoyogacha.app.ui.components.MiniBadge
+import com.hoyogacha.app.ui.components.consumeHorizontalNestedScroll
 import com.hoyogacha.app.ui.theme.GachaColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -269,6 +270,7 @@ fun ProfileScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .consumeHorizontalNestedScroll()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -576,17 +578,11 @@ private fun RoleDailyNoteCard(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
             } else if (errorMessage != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = errorMessage,
-                        style = MiuixTheme.textStyles.body2,
-                        color = GachaColors.UnluckyCoral
-                    )
-                    TextButton(
-                        text = "重试",
-                        onClick = onRefresh
-                    )
-                }
+                Text(
+                    text = errorMessage,
+                    style = MiuixTheme.textStyles.body2,
+                    color = GachaColors.UnluckyCoral
+                )
             } else {
                 Text(
                     text = "点击右上角刷新按钮获取实时便笺",
