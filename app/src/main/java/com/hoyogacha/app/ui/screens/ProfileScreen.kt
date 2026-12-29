@@ -249,7 +249,7 @@ fun ProfileScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = if (uiState.passportSessions.isEmpty()) {
-                                "尚未登录米游社 / HoYoLAB 通行证。前往「同步」页扫码或网页登录后，这里会自动展示原神、崩坏：星穹铁道与绝区零的实时便笺。"
+                                "尚未登录米游社通行证。前往「同步」页扫码登录后，这里会自动展示原神、崩坏：星穹铁道与绝区零的每日签到与实时便笺。"
                             } else {
                                 "当前通行证暂未显示绑定角色，前往「同步」页点击通行证右上角刷新按钮即可重新获取完整角色列表。"
                             },

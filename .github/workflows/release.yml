@@ -162,7 +162,7 @@ jobs:
           INPUT_NOTES: ${{ inputs.notes }}
         run: |
           set -euo pipefail
-          TITLE="HoYoGacha ${TAG}"
+          TITLE="HoYo Wish ${TAG}"
           PRERELEASE_FLAG=()
           if [[ "${TAG}" == *-* ]]; then
             PRERELEASE_FLAG+=(--prerelease)

@@ -37,13 +37,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hoyogacha.app.data.local.BoundGameRole
-import com.hoyogacha.app.data.local.PassportRegion
 import com.hoyogacha.app.data.local.SavedPassportSession
 import com.hoyogacha.app.data.remote.CloudGameTarget
 import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.ui.MainUiState
 import com.hoyogacha.app.ui.components.CloudGameWebViewDialog
-import com.hoyogacha.app.ui.components.HoyolabLoginWebViewDialog
 import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.components.QrCodeTools
 import com.hoyogacha.app.ui.theme.GachaColors
@@ -80,7 +78,6 @@ fun SyncScreen(
     scrollBehavior: ScrollBehavior? = null,
     onStartCnQrLogin: () -> Unit,
     onCancelQrLogin: () -> Unit,
-    onCompleteHoyolabLogin: (String) -> Unit,
     onRefreshPassportRoles: (SavedPassportSession) -> Unit,
     onRemovePassportSession: (String) -> Unit,
     onRemoveBoundRole: (String, BoundGameRole) -> Unit,
@@ -98,7 +95,6 @@ fun SyncScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showGuideDialog by remember { mutableStateOf(false) }
-    var showHoyolabWebLogin by remember { mutableStateOf(false) }
     var activeCloudTarget by remember { mutableStateOf<CloudGameTarget?>(null) }
     var rolePendingRemove by remember { mutableStateOf<Pair<String, BoundGameRole>?>(null) }
 
@@ -124,45 +120,48 @@ fun SyncScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // =====================================================================
-        // Section 1: 米游社 (国服) & HoYoLAB (国际服) 扫码/登录态一键同步
+        // Section 1: 米游社 (国服) 扫码登录
         // =====================================================================
         item(key = "passport_section_title") {
-            SmallTitle(text = "米游社 / HoYoLAB 登录态一键同步")
+            SmallTitle(text = "米游社扫码登录（国服）")
         }
 
         item(key = "passport_login_card") {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(16.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "登录凭证仅使用 Android Keystore 加密保存在本机。原神、绝区零国服及三游国际服角色点一下即可一键同步；星穹铁道国服受米游社网关限制，请使用下方「云·星穹铁道」或抽卡链接同步。",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        TextButton(
-                            text = "米游社扫码（国服）",
-                            onClick = onStartCnQrLogin,
-                            enabled = !uiState.isSyncing,
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            modifier = Modifier.weight(1f)
+            Card(modifier = Modifier.fillMaxWidth()) {
+                ArrowPreference(
+                    title = if (uiState.passportSessions.isEmpty()) "米游社扫码登录" else "添加其他米游社账号",
+                    summary = "凭证仅经 Keystore 加密存本机；支持原神 / 绝区零一键同步、三游便笺与签到（星铁国服请用下方云游戏或链接）",
+                    startAction = {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 12.dp)
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(GachaColors.HyperBlue.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.QrCode2,
+                                contentDescription = null,
+                                tint = GachaColors.HyperBlue,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    },
+                    endActions = {
+                        Text(
+                            text = "扫码",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.primary
                         )
-                        TextButton(
-                            text = "HoYoLAB（国际服）",
-                            onClick = { showHoyolabWebLogin = true },
-                            enabled = !uiState.isSyncing,
-                            colors = ButtonDefaults.textButtonColors(),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    },
+                    enabled = !uiState.isSyncing,
+                    onClick = onStartCnQrLogin
+                )
 
-                    if (uiState.isSyncing) {
+                if (uiState.isSyncing) {
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    Box(modifier = Modifier.padding(16.dp)) {
                         SyncProgressBox(
                             uiState = uiState,
                             onCancelSync = onCancelSync
@@ -536,17 +535,7 @@ fun SyncScreen(
         }
     }
 
-    // === Dialog 2: HoYoLAB (Global) Official WebView Login ===
-    HoyolabLoginWebViewDialog(
-        show = showHoyolabWebLogin,
-        onDismiss = { showHoyolabWebLogin = false },
-        onCookiesCaptured = { rawCookies ->
-            showHoyolabWebLogin = false
-            onCompleteHoyolabLogin(rawCookies)
-        }
-    )
-
-    // === Dialog 3: URL Guide ===
+    // === Dialog 2: URL Guide ===
     GlassDialog(
         show = showGuideDialog,
         backdrop = backdrop,
@@ -571,7 +560,7 @@ fun SyncScreen(
                 color = MiuixTheme.colorScheme.onSurface
             )
             Text(
-                text = "提示：原神与绝区零国服推荐直接使用「米游社扫码一键同步」；崩坏：星穹铁道官服推荐使用「云·星穹铁道一键抓取」（免安装游戏与权限）；国际服使用「HoYoLAB 登录」。",
+                text = "提示：原神与绝区零国服推荐直接使用「米游社扫码登录」；崩坏：星穹铁道官服推荐使用「云·星穹铁道一键抓取」（免安装游戏与权限）；B服与国际服请使用抽卡历史链接（URL）同步。",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.primary
             )
@@ -699,10 +688,7 @@ private fun PassportSessionCard(
     onRemoveRole: (BoundGameRole) -> Unit,
     onSyncAll: () -> Unit
 ) {
-    val regionColor = when (session.region) {
-        PassportRegion.CN_MIYOUSHE -> GachaColors.HyperBlue
-        PassportRegion.OS_HOYOLAB -> GachaColors.MidRankPurple
-    }
+    val regionColor = GachaColors.HyperBlue
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -756,7 +742,7 @@ private fun PassportSessionCard(
 
             if (session.boundRoles.isEmpty()) {
                 Text(
-                    text = "暂未显示绑定角色，点击右上角刷新按钮即可重新获取米游社 / HoYoLAB 完整角色列表。",
+                    text = "暂未显示绑定角色，点击右上角刷新按钮即可重新获取米游社完整角色列表。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
@@ -767,9 +753,7 @@ private fun PassportSessionCard(
                 }
                 session.boundRoles.forEach { role ->
                     val supportsDirectSync = role.supportsDirectPassportSync(session.region)
-                    val canUseCloudSync = !supportsDirectSync &&
-                        session.region == PassportRegion.CN_MIYOUSHE &&
-                        role.gameType == GameType.STAR_RAIL
+                    val canUseCloudSync = !supportsDirectSync && role.gameType == GameType.STAR_RAIL
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

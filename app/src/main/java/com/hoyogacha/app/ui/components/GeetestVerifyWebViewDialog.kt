@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val SAFE_GEETEST_TOKEN = Regex("^[A-Za-z0-9_-]{8,128}$")
-private val ALLOWED_VERIFY_HOSTS = listOf("geetest.com", "mihoyo.com", "miyoushe.com", "hoyolab.com")
+private val ALLOWED_VERIFY_HOSTS = listOf("geetest.com", "mihoyo.com", "miyoushe.com")
 
 /**
  * Interactive Geetest v3 verification dialog operated exclusively by the user.

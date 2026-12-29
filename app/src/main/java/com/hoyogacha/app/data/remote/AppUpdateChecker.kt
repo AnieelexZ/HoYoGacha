@@ -57,7 +57,7 @@ class AppUpdateChecker(
                 .url(LATEST_RELEASE_API_URL)
                 .header("Accept", "application/vnd.github+json")
                 .header("X-GitHub-Api-Version", "2022-11-28")
-                .header("User-Agent", "HoYoGacha/$currentVersion (Android; +$REPO_URL)")
+                .header("User-Agent", "HoYoWish/$currentVersion (Android; +$REPO_URL)")
                 .get()
                 .build()
 
@@ -112,7 +112,7 @@ class AppUpdateChecker(
                 }
 
                 val releaseName = root["name"]?.jsonPrimitive?.contentOrNull?.trim()
-                    .takeUnless { it.isNullOrBlank() } ?: "HoYoGacha $tagName"
+                    .takeUnless { it.isNullOrBlank() } ?: "HoYo Wish $tagName"
                 val rawHtmlUrl = root["html_url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 val releaseUrl = sanitizeRepoUrl(rawHtmlUrl, fallback = RELEASES_PAGE_URL)
                 val publishedAt = root["published_at"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()

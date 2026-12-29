@@ -522,7 +522,7 @@ class MainViewModel(
     )
 
     // =========================================================================
-    // 米游社 (CN) QR Login & HoYoLAB (Global) Login + Local Persistent One-Tap Sync
+    // 米游社 (CN) QR Login + Local Persistent One-Tap Sync
     // =========================================================================
 
     fun startCnQrLogin() {
@@ -609,38 +609,6 @@ class MainViewModel(
         qrPollJob?.cancel()
         qrPollJob = null
         qrLoginStateFlow.value = QrLoginUiState(visible = false)
-    }
-
-    fun completeHoyolabWebLogin(rawCookies: String) {
-        viewModelScope.launch {
-            isRefreshingPassportRolesFlow.value = true
-            try {
-                val deviceId = passportSessionStore.getOrCreateDeviceId()
-                passportRemoteClient.buildOsSessionFromCookies(rawCookies, deviceId)
-                    .onSuccess { session ->
-                        passportSessionStore.upsertSession(session)
-                            .onSuccess {
-                                _events.tryEmit(
-                                    UiEvent.ShowMessage(
-                                        "HoYoLAB 登录成功并已本地加密保存！检测到 ${session.boundRoles.size} 个国际服绑定角色"
-                                    )
-                                )
-                            }
-                            .onFailure { err ->
-                                _events.tryEmit(
-                                    UiEvent.ShowMessage(err.message ?: "本地安全加密存储失败，未能保存登录态")
-                                )
-                            }
-                    }
-                    .onFailure { err ->
-                        _events.tryEmit(
-                            UiEvent.ShowMessage("HoYoLAB 登录未完成：${err.message ?: "请重新登录"}")
-                        )
-                    }
-            } finally {
-                isRefreshingPassportRolesFlow.value = false
-            }
-        }
     }
 
     fun refreshPassportRoles(session: SavedPassportSession) {

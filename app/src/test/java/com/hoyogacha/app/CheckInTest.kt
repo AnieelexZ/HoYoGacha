@@ -2,7 +2,6 @@ package com.hoyogacha.app
 
 import com.hoyogacha.app.data.local.CheckInCacheStore
 import com.hoyogacha.app.data.local.KeyValuePrefs
-import com.hoyogacha.app.data.local.PassportRegion
 import com.hoyogacha.app.data.remote.CheckInRemoteClient
 import com.hoyogacha.app.data.remote.GameSignOutcome
 import com.hoyogacha.app.model.GameType
@@ -68,21 +67,15 @@ class CheckInTest {
     }
 
     @Test
-    fun gameSignEndpoints_matchAllRegionsAndGames() {
-        val cnGi = CheckInRemoteClient.gameSignEndpoints(PassportRegion.CN_MIYOUSHE, GameType.GENSHIN)
-        val cnHsr = CheckInRemoteClient.gameSignEndpoints(PassportRegion.CN_MIYOUSHE, GameType.STAR_RAIL)
-        val cnZzz = CheckInRemoteClient.gameSignEndpoints(PassportRegion.CN_MIYOUSHE, GameType.ZZZ)
-        val osGi = CheckInRemoteClient.gameSignEndpoints(PassportRegion.OS_HOYOLAB, GameType.GENSHIN)
-        val osHsr = CheckInRemoteClient.gameSignEndpoints(PassportRegion.OS_HOYOLAB, GameType.STAR_RAIL)
-        val osZzz = CheckInRemoteClient.gameSignEndpoints(PassportRegion.OS_HOYOLAB, GameType.ZZZ)
+    fun gameSignEndpoints_matchCnGames() {
+        val cnGi = CheckInRemoteClient.gameSignEndpoints(GameType.GENSHIN)
+        val cnHsr = CheckInRemoteClient.gameSignEndpoints(GameType.STAR_RAIL)
+        val cnZzz = CheckInRemoteClient.gameSignEndpoints(GameType.ZZZ)
 
         assertEquals("e202311201442471", cnGi.actId)
         assertEquals("e202304121516551", cnHsr.actId)
         assertEquals("e202406242138391", cnZzz.actId)
         assertTrue(cnZzz.baseUrl.contains("act-nap-api.mihoyo.com"))
-        assertEquals("e202102251931481", osGi.actId)
-        assertEquals("e202303301540311", osHsr.actId)
-        assertEquals("e202406031448091", osZzz.actId)
     }
 
     @Test

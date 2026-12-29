@@ -384,7 +384,6 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                         scrollBehavior = syncScrollBehavior,
                         onStartCnQrLogin = viewModel::startCnQrLogin,
                         onCancelQrLogin = viewModel::cancelQrLogin,
-                        onCompleteHoyolabLogin = viewModel::completeHoyolabWebLogin,
                         onRefreshPassportRoles = viewModel::refreshPassportRoles,
                         onRemovePassportSession = viewModel::removePassportSession,
                         onRemoveBoundRole = viewModel::removeBoundRole,

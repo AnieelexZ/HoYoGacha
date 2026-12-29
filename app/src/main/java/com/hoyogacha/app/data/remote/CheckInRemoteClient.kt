@@ -1,7 +1,6 @@
 package com.hoyogacha.app.data.remote
 
 import com.hoyogacha.app.data.local.BoundGameRole
-import com.hoyogacha.app.data.local.PassportRegion
 import com.hoyogacha.app.data.local.SavedPassportSession
 import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.model.GeetestProof
@@ -67,7 +66,7 @@ internal data class GameSignEndpoint(
 )
 
 /**
- * Handles Miyoushe (CN) and HoYoLAB (OS) Game Benefit daily check-ins ONLY.
+ * Handles Miyoushe (CN) Game Benefit daily check-ins ONLY.
  * Intentionally excludes community forum tasks and any automated CAPTCHA-solving endpoints.
  *
  * Routes and signing salt referenced from:
@@ -96,23 +95,19 @@ class CheckInRemoteClient(
         try {
             var activeSession = session
             var sessionUpdated = false
-            if (session.region == PassportRegion.CN_MIYOUSHE) {
-                val ensured = passportRemoteClient.ensureCnWebTokens(session).getOrThrow()
-                if (ensured != session) {
-                    activeSession = ensured
-                    sessionUpdated = true
-                }
+            val ensured = passportRemoteClient.ensureCnWebTokens(session).getOrThrow()
+            if (ensured != session) {
+                activeSession = ensured
+                sessionUpdated = true
             }
 
-            val endpoint = gameSignEndpoints(activeSession.region, role.gameType)
+            val endpoint = gameSignEndpoints(role.gameType)
             val deviceFp = dailyNoteRemoteClient.getCachedDeviceFpOrEmpty(activeSession.region, activeSession.deviceId)
 
             val root = try {
                 requestGameSignInfo(activeSession, role, endpoint, deviceFp)
             } catch (e: PassportApiException) {
-                if (e.retcode == -100 && activeSession.region == PassportRegion.CN_MIYOUSHE &&
-                    activeSession.stoken.isNotBlank() && activeSession.mid.isNotBlank()
-                ) {
+                if (e.retcode == -100 && activeSession.stoken.isNotBlank() && activeSession.mid.isNotBlank()) {
                     val refreshed = passportRemoteClient.ensureCnWebTokens(activeSession, forceRefresh = true).getOrThrow()
                     activeSession = refreshed
                     sessionUpdated = true
@@ -154,22 +149,18 @@ class CheckInRemoteClient(
         try {
             var activeSession = session
             var sessionUpdated = false
-            if (session.region == PassportRegion.CN_MIYOUSHE) {
-                val ensured = passportRemoteClient.ensureCnWebTokens(session).getOrThrow()
-                if (ensured != session) {
-                    activeSession = ensured
-                    sessionUpdated = true
-                }
+            val ensured = passportRemoteClient.ensureCnWebTokens(session).getOrThrow()
+            if (ensured != session) {
+                activeSession = ensured
+                sessionUpdated = true
             }
 
-            val endpoint = gameSignEndpoints(activeSession.region, role.gameType)
+            val endpoint = gameSignEndpoints(role.gameType)
             val deviceFp = dailyNoteRemoteClient.getCachedDeviceFpOrEmpty(activeSession.region, activeSession.deviceId)
 
             var root = executeGameSignPost(activeSession, role, endpoint, deviceFp, proof)
             val firstRetcode = root["retcode"]?.jsonPrimitive?.intOrNull ?: -1
-            if (firstRetcode == -100 && activeSession.region == PassportRegion.CN_MIYOUSHE &&
-                activeSession.stoken.isNotBlank() && activeSession.mid.isNotBlank()
-            ) {
+            if (firstRetcode == -100 && activeSession.stoken.isNotBlank() && activeSession.mid.isNotBlank()) {
                 val refreshed = passportRemoteClient.ensureCnWebTokens(activeSession, forceRefresh = true).getOrThrow()
                 activeSession = refreshed
                 sessionUpdated = true
@@ -225,15 +216,12 @@ class CheckInRemoteClient(
         endpoint: GameSignEndpoint,
         deviceFp: String
     ): JsonObject {
-        val isCn = session.region == PassportRegion.CN_MIYOUSHE
         val url = buildString {
             append(endpoint.baseUrl)
             append("/info?lang=zh-cn&act_id=")
             append(URLEncoder.encode(endpoint.actId, StandardCharsets.UTF_8.name()))
-            if (isCn) {
-                append("&region=").append(URLEncoder.encode(role.region, StandardCharsets.UTF_8.name()))
-                append("&uid=").append(URLEncoder.encode(role.gameUid, StandardCharsets.UTF_8.name()))
-            }
+            append("&region=").append(URLEncoder.encode(role.region, StandardCharsets.UTF_8.name()))
+            append("&uid=").append(URLEncoder.encode(role.gameUid, StandardCharsets.UTF_8.name()))
         }
         val reqBuilder = buildGameSignHeaders(session, endpoint, deviceFp, proof = null)
             .url(url)
@@ -248,20 +236,11 @@ class CheckInRemoteClient(
         deviceFp: String,
         proof: GeetestProof?
     ): JsonObject {
-        val isCn = session.region == PassportRegion.CN_MIYOUSHE
-        val url = buildString {
-            append(endpoint.baseUrl)
-            append("/sign")
-            if (!isCn) {
-                append("?lang=zh-cn")
-            }
-        }
+        val url = "${endpoint.baseUrl}/sign"
         val bodyJson = buildJsonObject {
             put("act_id", endpoint.actId)
-            if (isCn) {
-                put("region", role.region)
-                put("uid", role.gameUid)
-            }
+            put("region", role.region)
+            put("uid", role.gameUid)
             put("lang", "zh-cn")
         }.toString()
 
@@ -277,14 +256,9 @@ class CheckInRemoteClient(
         deviceFp: String,
         proof: GeetestProof?
     ): Request.Builder {
-        val isCn = session.region == PassportRegion.CN_MIYOUSHE
-        val cookie = if (isCn) {
-            passportRemoteClient.buildCnWebCookieHeader(session)
-        } else {
-            passportRemoteClient.buildOsCookieHeader(session)
-        }
+        val cookie = passportRemoteClient.buildCnWebCookieHeader(session)
         if (cookie.isBlank()) {
-            throw PassportApiException(-100, "缺少可用登录凭证，请前往「同步」页重新登录")
+            throw PassportApiException(-100, "缺少可用登录凭证，请前往「同步」页重新扫码登录")
         }
 
         val reqBuilder = Request.Builder()
@@ -300,17 +274,13 @@ class CheckInRemoteClient(
         }
         dailyNoteRemoteClient.addAndroidDeviceHeaders(reqBuilder)
 
-        if (isCn) {
-            reqBuilder
-                .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
-                .header("x-rpc-client_type", "5")
-                .header("x-rpc-channel", "miyousheluodi")
-                .header("x-rpc-platform", "android")
-                .header("DS", passportRemoteClient.createDs1(PassportRemoteClient.CN_SIGNIN_SALT))
-                .header("User-Agent", PassportRemoteClient.CN_UA)
-        } else {
-            reqBuilder.header("User-Agent", PassportRemoteClient.OS_UA)
-        }
+        reqBuilder
+            .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
+            .header("x-rpc-client_type", "5")
+            .header("x-rpc-channel", "miyousheluodi")
+            .header("x-rpc-platform", "android")
+            .header("DS", passportRemoteClient.createDs1(PassportRemoteClient.CN_SIGNIN_SALT))
+            .header("User-Agent", PassportRemoteClient.CN_UA)
 
         if (proof != null) {
             reqBuilder
@@ -364,66 +334,34 @@ class CheckInRemoteClient(
     }
 
     companion object {
-        internal fun gameSignEndpoints(region: PassportRegion, game: GameType): GameSignEndpoint =
-            when (region) {
-                PassportRegion.CN_MIYOUSHE -> when (game) {
-                    GameType.GENSHIN -> GameSignEndpoint(
-                        baseUrl = "https://api-takumi.mihoyo.com/event/luna/hk4e",
-                        actId = "e202311201442471",
-                        signGame = "hk4e",
-                        origin = "https://act.mihoyo.com",
-                        referer = "https://act.mihoyo.com/",
-                        fallbackWebUrl = "https://act.mihoyo.com/bbs/event/signin/hk4e/index.html?act_id=e202311201442471"
-                    )
+        internal fun gameSignEndpoints(game: GameType): GameSignEndpoint = when (game) {
+            GameType.GENSHIN -> GameSignEndpoint(
+                baseUrl = "https://api-takumi.mihoyo.com/event/luna/hk4e",
+                actId = "e202311201442471",
+                signGame = "hk4e",
+                origin = "https://act.mihoyo.com",
+                referer = "https://act.mihoyo.com/",
+                fallbackWebUrl = "https://act.mihoyo.com/bbs/event/signin/hk4e/index.html?act_id=e202311201442471"
+            )
 
-                    GameType.STAR_RAIL -> GameSignEndpoint(
-                        baseUrl = "https://api-takumi.mihoyo.com/event/luna/hkrpg",
-                        actId = "e202304121516551",
-                        signGame = "hkrpg",
-                        origin = "https://act.mihoyo.com",
-                        referer = "https://act.mihoyo.com/",
-                        fallbackWebUrl = "https://act.mihoyo.com/bbs/event/signin/hkrpg/index.html?act_id=e202304121516551"
-                    )
+            GameType.STAR_RAIL -> GameSignEndpoint(
+                baseUrl = "https://api-takumi.mihoyo.com/event/luna/hkrpg",
+                actId = "e202304121516551",
+                signGame = "hkrpg",
+                origin = "https://act.mihoyo.com",
+                referer = "https://act.mihoyo.com/",
+                fallbackWebUrl = "https://act.mihoyo.com/bbs/event/signin/hkrpg/index.html?act_id=e202304121516551"
+            )
 
-                    GameType.ZZZ -> GameSignEndpoint(
-                        baseUrl = "https://act-nap-api.mihoyo.com/event/luna/zzz",
-                        actId = "e202406242138391",
-                        signGame = "zzz",
-                        origin = "https://act.mihoyo.com",
-                        referer = "https://act.mihoyo.com/",
-                        fallbackWebUrl = "https://act.mihoyo.com/bbs/event/signin/zzz/e202406242138391.html?act_id=e202406242138391"
-                    )
-                }
-
-                PassportRegion.OS_HOYOLAB -> when (game) {
-                    GameType.GENSHIN -> GameSignEndpoint(
-                        baseUrl = "https://sg-hk4e-api.hoyolab.com/event/sol",
-                        actId = "e202102251931481",
-                        signGame = "hk4e",
-                        origin = "https://act.hoyolab.com",
-                        referer = "https://act.hoyolab.com/",
-                        fallbackWebUrl = "https://act.hoyolab.com/ys/event/signin-sea-v3/index.html?act_id=e202102251931481"
-                    )
-
-                    GameType.STAR_RAIL -> GameSignEndpoint(
-                        baseUrl = "https://sg-public-api.hoyolab.com/event/luna/hkrpg/os",
-                        actId = "e202303301540311",
-                        signGame = "hkrpg",
-                        origin = "https://act.hoyolab.com",
-                        referer = "https://act.hoyolab.com/",
-                        fallbackWebUrl = "https://act.hoyolab.com/bbs/event/signin/hkrpg/index.html?act_id=e202303301540311"
-                    )
-
-                    GameType.ZZZ -> GameSignEndpoint(
-                        baseUrl = "https://sg-public-api.hoyolab.com/event/luna/zzz/os",
-                        actId = "e202406031448091",
-                        signGame = "zzz",
-                        origin = "https://act.hoyolab.com",
-                        referer = "https://act.hoyolab.com/",
-                        fallbackWebUrl = "https://act.hoyolab.com/bbs/event/signin/zzz/e202406031448091.html?act_id=e202406031448091"
-                    )
-                }
-            }
+            GameType.ZZZ -> GameSignEndpoint(
+                baseUrl = "https://act-nap-api.mihoyo.com/event/luna/zzz",
+                actId = "e202406242138391",
+                signGame = "zzz",
+                origin = "https://act.mihoyo.com",
+                referer = "https://act.mihoyo.com/",
+                fallbackWebUrl = "https://act.mihoyo.com/bbs/event/signin/zzz/e202406242138391.html?act_id=e202406242138391"
+            )
+        }
 
         internal fun parseGameSignResponse(
             root: JsonObject,

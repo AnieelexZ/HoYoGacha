@@ -40,13 +40,13 @@ object QrCodeTools {
     }
 
     fun saveQrBitmapToGallery(context: Context, bitmap: Bitmap): Boolean {
-        val fileName = "hoyogacha_qr_${System.currentTimeMillis()}.png"
+        val fileName = "hoyowish_qr_${System.currentTimeMillis()}.png"
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/HoYoGacha")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/HoYoWish")
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
@@ -62,7 +62,7 @@ object QrCodeTools {
             } else {
                 val dir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                    "HoYoGacha"
+                    "HoYoWish"
                 )
                 if (!dir.exists()) dir.mkdirs()
                 val file = File(dir, fileName)
@@ -77,8 +77,6 @@ object QrCodeTools {
     }
 
     fun launchMiyousheApp(context: Context): Boolean = launchPackage(context, "com.mihoyo.hyperion")
-
-    fun launchHoyolabApp(context: Context): Boolean = launchPackage(context, "com.mihoyo.hoyolab")
 
     private fun launchPackage(context: Context, packageName: String): Boolean {
         return try {

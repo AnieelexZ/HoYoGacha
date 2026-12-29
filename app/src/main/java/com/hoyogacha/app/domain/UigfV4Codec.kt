@@ -1,5 +1,6 @@
 package com.hoyogacha.app.domain
 
+import com.hoyogacha.app.BuildConfig
 import com.hoyogacha.app.data.local.GachaAccountEntity
 import com.hoyogacha.app.data.local.GachaRecordEntity
 import com.hoyogacha.app.model.GameType
@@ -49,9 +50,9 @@ data class UigfV4Info(
     @SerialName("export_timestamp")
     val exportTimestamp: JsonPrimitive,
     @SerialName("export_app")
-    val exportApp: String = "HoYoGacha",
+    val exportApp: String = "HoYo Wish",
     @SerialName("export_app_version")
-    val exportAppVersion: String = "1.2.0",
+    val exportAppVersion: String = BuildConfig.VERSION_NAME,
     val version: String = UigfExportVersion.V4_2.versionString
 )
 

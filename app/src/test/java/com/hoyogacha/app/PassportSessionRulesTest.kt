@@ -2,6 +2,7 @@ package com.hoyogacha.app
 
 import com.hoyogacha.app.data.local.BoundGameRole
 import com.hoyogacha.app.data.local.PassportRegion
+import com.hoyogacha.app.data.local.PassportSessionStore
 import com.hoyogacha.app.data.remote.PassportRemoteClient
 import com.hoyogacha.app.model.GameType
 import org.junit.Assert.assertEquals
@@ -38,13 +39,46 @@ class PassportSessionRulesTest {
         assertTrue(genshinRole.supportsDirectPassportSync(PassportRegion.CN_MIYOUSHE))
         assertFalse(hsrRole.supportsDirectPassportSync(PassportRegion.CN_MIYOUSHE))
         assertTrue(zzzRole.supportsDirectPassportSync(PassportRegion.CN_MIYOUSHE))
-
-        // Global HoYoLAB supports all three via genAuthKeyByCookieToken
-        assertTrue(genshinRole.supportsDirectPassportSync(PassportRegion.OS_HOYOLAB))
-        assertTrue(hsrRole.supportsDirectPassportSync(PassportRegion.OS_HOYOLAB))
-        assertTrue(zzzRole.supportsDirectPassportSync(PassportRegion.OS_HOYOLAB))
-
         assertEquals("hkrpg_cn_100020002", hsrRole.roleKey)
+    }
+
+    @Test
+    fun decodeSupportedSessions_dropsLegacyOsHoyolabAndPreservesCnSessions() {
+        val legacyJson = """
+            [
+              {
+                "region": "OS_HOYOLAB",
+                "aid": "os_999",
+                "cookieToken": "legacy_token",
+                "nickname": "GlobalUser",
+                "deviceId": "dev-os",
+                "boundRoles": []
+              },
+              {
+                "region": "CN_MIYOUSHE",
+                "aid": "123456",
+                "stoken": "cn_stoken",
+                "nickname": "CNUser",
+                "deviceId": "dev-cn",
+                "boundRoles": [
+                  {
+                    "gameCode": "hk4e",
+                    "gameBiz": "hk4e_cn",
+                    "gameUid": "100010001",
+                    "nickname": "旅行者",
+                    "region": "cn_gf01"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val (sessions, droppedLegacy) = PassportSessionStore.decodeSupportedSessions(legacyJson)
+        assertTrue(droppedLegacy)
+        assertEquals(1, sessions.size)
+        assertEquals(PassportRegion.CN_MIYOUSHE, sessions[0].region)
+        assertEquals("123456", sessions[0].aid)
+        assertEquals(1, sessions[0].boundRoles.size)
     }
 
     @Test

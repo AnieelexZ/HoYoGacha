@@ -65,7 +65,7 @@ private data class DailyNoteCacheSnapshot(
 /**
  * Persists Real-Time Notes (实时便笺) and per-role automatic query timestamps
  * so cold restarts within 30 minutes display saved notes instead of hammering
- * Miyoushe / HoYoLAB endpoints.
+ * Miyoushe endpoints.
  */
 class DailyNoteCacheStore(
     private val storage: KeyValuePrefs

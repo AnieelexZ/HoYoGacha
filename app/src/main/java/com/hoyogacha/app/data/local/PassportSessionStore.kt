@@ -12,6 +12,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.util.UUID
@@ -26,8 +30,7 @@ enum class PassportRegion(
     val displayName: String,
     val badgeLabel: String
 ) {
-    CN_MIYOUSHE("cn", "米游社（国服）", "米游社"),
-    OS_HOYOLAB("os", "HoYoLAB（国际服）", "HoYoLAB")
+    CN_MIYOUSHE("cn", "米游社（国服）", "米游社")
 }
 
 @Immutable
@@ -50,12 +53,9 @@ data class BoundGameRole(
     val displayName: String
         get() = if (nickname.isNotBlank()) "$nickname (UID $gameUid)" else "UID $gameUid"
 
-    fun supportsDirectPassportSync(region: PassportRegion): Boolean = when (region) {
-        // 米游社 SToken 签发的 authkey 支持国服原神 (hk4e_cn) 与绝区零 (nap_cn)；
-        // 星铁 (hkrpg_cn) 受米哈游服务端限制无法直连，需通过云游戏或抽卡链接同步
-        PassportRegion.CN_MIYOUSHE -> gameType == GameType.GENSHIN || gameType == GameType.ZZZ
-        PassportRegion.OS_HOYOLAB -> true
-    }
+    fun supportsDirectPassportSync(
+        @Suppress("UNUSED_PARAMETER") region: PassportRegion = PassportRegion.CN_MIYOUSHE
+    ): Boolean = gameType == GameType.GENSHIN || gameType == GameType.ZZZ
 }
 
 @Immutable
@@ -186,10 +186,14 @@ class PassportSessionStore(context: Context) {
         return try {
             if (stored.startsWith(ENC_PREFIX)) {
                 val plaintext = decrypt(stored.removePrefix(ENC_PREFIX))
-                json.decodeFromString<List<SavedPassportSession>>(plaintext)
+                val (supported, droppedLegacy) = decodeSupportedSessions(plaintext, json)
+                if (droppedLegacy) {
+                    persistSessionsInternal(supported)
+                }
+                supported
             } else {
                 // Migrate legacy plaintext storage to AES-GCM immediately; drop if encryption fails
-                val migrated = json.decodeFromString<List<SavedPassportSession>>(stored)
+                val (migrated, _) = decodeSupportedSessions(stored, json)
                 if (migrated.isEmpty()) {
                     prefs.edit().remove(KEY_SESSIONS_ENC).apply()
                     emptyList()
@@ -290,5 +294,28 @@ class PassportSessionStore(context: Context) {
         private const val KEY_ALIAS = "hoyogacha_passport_aes_key"
         private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
         private const val ENC_PREFIX = "v1_gcm:"
+
+        internal fun decodeSupportedSessions(
+            rawJson: String,
+            json: Json = Json {
+                ignoreUnknownKeys = true
+                encodeDefaults = true
+            }
+        ): Pair<List<SavedPassportSession>, Boolean> {
+            val array = json.parseToJsonElement(rawJson) as? JsonArray
+                ?: return emptyList<SavedPassportSession>() to false
+            var droppedLegacy = false
+            val supported = ArrayList<SavedPassportSession>(array.size)
+            for (element in array) {
+                val obj = element as? JsonObject
+                val regionName = obj?.get("region")?.jsonPrimitive?.contentOrNull
+                if (regionName == PassportRegion.CN_MIYOUSHE.name) {
+                    supported.add(json.decodeFromJsonElement(SavedPassportSession.serializer(), element))
+                } else {
+                    droppedLegacy = true
+                }
+            }
+            return supported to droppedLegacy
+        }
     }
 }

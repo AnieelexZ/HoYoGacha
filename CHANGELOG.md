@@ -2,6 +2,26 @@
 
 本项目所有重要变更均记录于此文件。
 
+## [v2.0.0] - 2026-12-29
+
+`versionCode = 200` · 正式签名 Release 构建（最低支持 Android 8.0 / API 26）
+
+### 品牌与版本升级
+- **应用更名为 HoYo Wish**：桌面图标名称、「关于」页面与 UIGF 导出元数据（`export_app`）统一由「米游抽卡记录」更新为 **HoYo Wish**（同时将 `export_app_version` 绑定至 `BuildConfig.VERSION_NAME`）。
+- **无缝覆盖升级**：保持包名 `com.hoyogacha.app`、本地数据库、Keystore 加密密钥别名与永久正式签名不变；已安装 `v1.8.1` 及更早 CI 正式版的设备**直接覆盖安装即可保留全部本地数据**。
+
+### 移除 HoYoLAB（国际服）登录态一键同步
+- **彻底清理不可用链路**：移除 HoYoLAB 网页登录弹窗、国际服通行证角色/authkey 获取、国际服登录态实时便笺与福利签到接口、`com.mihoyo.hoyolab` 包查询及对应域名。
+- **升级安全兼容**：`PassportSessionStore` 在读取本地加密存储时自动识别并清理旧版残余的 `OS_HOYOLAB` 登录态，不会影响已保存的国服米游社登录态；国际服抽卡记录仍可通过「抽卡链接 URL」方式手动同步。
+
+### 米游社扫码登录样式重构
+- **MIUIX 原生卡片排版**：「同步」页顶部重构为单卡紧凑型 `ArrowPreference`（左侧浅蓝圆角 `QrCode2` 图标、右侧「扫码」引导文案），视觉层级与「关于」页及澎湃OS 原生设置项保持一致，并完整保留扫码登录与同步进度展示。
+
+### 升级说明
+- 安装包：`app-release-v2.0.0.apk`（`versionCode = 200`，固定正式签名）。
+
+---
+
 ## [v1.8.1] - 2026-12-29
 
 `versionCode = 28` · 正式签名 Release 构建（最低支持 Android 8.0 / API 26）

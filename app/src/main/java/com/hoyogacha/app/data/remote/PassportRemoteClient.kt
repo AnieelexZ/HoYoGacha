@@ -211,58 +211,13 @@ class PassportRemoteClient(
     }
 
     // =========================================================================
-    // 2. HoYoLAB (Global / OS) Cookie Session Builder from WebView Login
-    // =========================================================================
-
-    suspend fun buildOsSessionFromCookies(
-        rawCookieHeader: String,
-        deviceId: String
-    ): Result<SavedPassportSession> = withContext(Dispatchers.IO) {
-        runCatching {
-            val map = parseCookieString(rawCookieHeader)
-            val aid = map["account_id_v2"]
-                ?: map["ltuid_v2"]
-                ?: map["account_id"]
-                ?: map["ltuid"]
-                ?: ""
-            val mid = map["account_mid_v2"]
-                ?: map["ltmid_v2"]
-                ?: map["mid"]
-                ?: ""
-            val ltoken = map["ltoken_v2"] ?: map["ltoken"].orEmpty()
-            val cookieToken = map["cookie_token_v2"] ?: map["cookie_token"].orEmpty()
-            val stoken = map["stoken_v2"] ?: map["stoken"].orEmpty()
-
-            if (aid.isBlank() || (cookieToken.isBlank() && ltoken.isBlank() && stoken.isBlank())) {
-                throw PassportApiException(-1, "尚未检测到 HoYoLAB 登录凭证，请先完成登录")
-            }
-
-            val baseSession = SavedPassportSession(
-                region = PassportRegion.OS_HOYOLAB,
-                aid = aid,
-                mid = mid,
-                stoken = stoken,
-                ltoken = ltoken,
-                cookieToken = cookieToken,
-                deviceId = deviceId
-            )
-            val roles = fetchBoundRoles(baseSession).getOrDefault(emptyList())
-            val nickname = roles.firstOrNull()?.nickname.orEmpty()
-            baseSession.copy(nickname = nickname, boundRoles = roles)
-        }
-    }
-
-    // =========================================================================
-    // 3. Fetch Bound Game Roles (Genshin / HSR / ZZZ) for CN & OS
+    // 2. Fetch Bound Game Roles (Genshin / HSR / ZZZ) for CN Miyoushe
     // =========================================================================
 
     suspend fun fetchBoundRoles(session: SavedPassportSession): Result<List<BoundGameRole>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                when (session.region) {
-                    PassportRegion.CN_MIYOUSHE -> fetchCnBoundRoles(session)
-                    PassportRegion.OS_HOYOLAB -> fetchOsBoundRoles(session)
-                }
+                fetchCnBoundRoles(session)
             }
         }
 
@@ -364,37 +319,6 @@ class PassportRemoteClient(
         return executeAndParseRoles(webReq)
     }
 
-    private fun fetchOsBoundRoles(session: SavedPassportSession): List<BoundGameRole> {
-        val cookie = buildOsCookieHeader(session)
-        val candidates = listOf(
-            "https://api-account-os.hoyolab.com/binding/api/getUserGameRolesByCookieToken",
-            "https://api-account-os.hoyolab.com/binding/api/getUserGameRolesByLtoken"
-        )
-        var lastError: Exception? = null
-        for (url in candidates) {
-            try {
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Cookie", cookie)
-                    .header("x-rpc-app_id", OS_PASSPORT_APP_ID)
-                    .header("x-rpc-client_type", "4")
-                    .header("x-rpc-app_version", OS_APP_VERSION)
-                    .header("x-rpc-language", "zh-cn")
-                    .header("Origin", "https://www.hoyolab.com")
-                    .header("Referer", "https://www.hoyolab.com/")
-                    .header("User-Agent", OS_UA)
-                    .get()
-                    .build()
-                val roles = executeAndParseRoles(req)
-                if (roles.isNotEmpty()) return roles
-            } catch (e: Exception) {
-                lastError = e
-            }
-        }
-        if (lastError != null) throw lastError
-        return emptyList()
-    }
-
     private fun executeAndParseRoles(req: Request): List<BoundGameRole> {
         httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
@@ -428,7 +352,7 @@ class PassportRemoteClient(
     }
 
     // =========================================================================
-    // 4. Generate Gacha AuthKey -> ParsedGachaUrl for One-Tap Sync
+    // 3. Generate Gacha AuthKey -> ParsedGachaUrl for One-Tap Sync
     // =========================================================================
 
     suspend fun generateGachaUrl(
@@ -436,10 +360,7 @@ class PassportRemoteClient(
         role: BoundGameRole
     ): Result<ParsedGachaUrl> = withContext(Dispatchers.IO) {
         runCatching {
-            when (session.region) {
-                PassportRegion.CN_MIYOUSHE -> generateCnGachaUrl(session, role)
-                PassportRegion.OS_HOYOLAB -> generateOsGachaUrl(session, role)
-            }
+            generateCnGachaUrl(session, role)
         }
     }
 
@@ -485,40 +406,12 @@ class PassportRemoteClient(
             .post(bodyJson.toRequestBody(jsonMediaType))
             .build()
 
-        return parseAuthKeyResponse(req, role, isOverseas = false)
-    }
-
-    private fun generateOsGachaUrl(
-        session: SavedPassportSession,
-        role: BoundGameRole
-    ): ParsedGachaUrl {
-        val bodyJson = buildJsonObject {
-            put("auth_appid", "webview_gacha")
-            put("game_biz", role.gameBiz)
-            put("game_uid", role.gameUid)
-            put("region", role.region)
-        }.toString()
-
-        val req = Request.Builder()
-            .url("https://api-account-os.hoyoverse.com/binding/api/genAuthKeyByCookieToken")
-            .header("Cookie", buildOsCookieHeader(session))
-            .header("x-rpc-app_id", OS_PASSPORT_APP_ID)
-            .header("x-rpc-client_type", "4")
-            .header("x-rpc-app_version", OS_APP_VERSION)
-            .header("x-rpc-language", "zh-cn")
-            .header("Origin", "https://act.hoyolab.com")
-            .header("Referer", "https://act.hoyolab.com/")
-            .header("User-Agent", OS_UA)
-            .post(bodyJson.toRequestBody(jsonMediaType))
-            .build()
-
-        return parseAuthKeyResponse(req, role, isOverseas = true)
+        return parseAuthKeyResponse(req, role)
     }
 
     private fun parseAuthKeyResponse(
         req: Request,
-        role: BoundGameRole,
-        isOverseas: Boolean
+        role: BoundGameRole
     ): ParsedGachaUrl {
         httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
@@ -530,7 +423,7 @@ class PassportRemoteClient(
             if (retcode != 0) {
                 val msg = root["message"]?.jsonPrimitive?.contentOrNull ?: "未知错误"
                 val hint = when (retcode) {
-                    -100, 10001 -> "登录态已失效，请重新扫码/登录"
+                    -100, 10001 -> "登录态已失效，请重新扫码登录"
                     1016 -> "该游戏角色未绑定当前通行证（B服账号请使用下方抽卡链接 URL 同步）"
                     else -> "申请 authkey 失败 ($retcode): $msg"
                 }
@@ -549,7 +442,7 @@ class PassportRemoteClient(
 
             return ParsedGachaUrl(
                 game = role.gameType,
-                isOverseas = isOverseas,
+                isOverseas = false,
                 rawAuthKey = encodedAuthKey,
                 authKeyVer = authKeyVer,
                 signType = signType,
@@ -679,26 +572,6 @@ class PassportRemoteClient(
         }
     }
 
-    internal fun buildOsCookieHeader(session: SavedPassportSession): String = buildString {
-        if (session.aid.isNotBlank()) {
-            append("account_id_v2=").append(session.aid).append(';')
-            append("ltuid_v2=").append(session.aid).append(';')
-        }
-        if (session.mid.isNotBlank()) {
-            append("account_mid_v2=").append(session.mid).append(';')
-            append("ltmid_v2=").append(session.mid).append(';')
-        }
-        if (session.cookieToken.isNotBlank()) {
-            append("cookie_token_v2=").append(session.cookieToken).append(';')
-        }
-        if (session.ltoken.isNotBlank()) {
-            append("ltoken_v2=").append(session.ltoken).append(';')
-        }
-        if (session.stoken.isNotBlank()) {
-            append("stoken=").append(session.stoken).append(';')
-        }
-    }
-
     internal fun createDs1(salt: String): String {
         val t = System.currentTimeMillis() / 1000L
         val chars = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -724,7 +597,7 @@ class PassportRemoteClient(
     }
 
     /**
-     * DS2 signing used by miHoYo / HoYoverse Game Record & Daily Note endpoints.
+     * DS2 signing used by miHoYo Game Record & Daily Note endpoints.
      * Matches Scighost/Starward DynamicSecret.CreateDS2: numeric r in [100000, 200000]
      * and lexicographically sorted query parameters.
      */
@@ -770,21 +643,6 @@ class PassportRemoteClient(
         return out
     }
 
-    private fun parseCookieString(raw: String): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        raw.split(';').forEach { part ->
-            val idx = part.indexOf('=')
-            if (idx > 0) {
-                val key = part.substring(0, idx).trim()
-                val value = part.substring(idx + 1).trim()
-                if (key.isNotEmpty() && value.isNotEmpty()) {
-                    out[key] = value
-                }
-            }
-        }
-        return out
-    }
-
     private fun mapGameBizToGameType(gameBiz: String): GameType? = when {
         gameBiz.startsWith("hk4e") -> GameType.GENSHIN
         gameBiz.startsWith("hkrpg") -> GameType.STAR_RAIL
@@ -794,18 +652,15 @@ class PassportRemoteClient(
 
     companion object {
         private const val CN_PASSPORT_APP_ID = "ddxf5qt290cg"
-        private const val OS_PASSPORT_APP_ID = "ddxf6vlr1reo"
         internal const val CN_ROLE_APP_VERSION = "2.119.2"
         private const val CN_AUTHKEY_APP_VERSION = "2.111.0"
-        internal const val OS_APP_VERSION = "4.24.0"
 
-        // Verified salts aligned to their matching Miyoushe / HoYoLAB client versions
+        // Verified salts aligned to the matching Miyoushe client versions
         // Referenced from Scighost/Starward (MIT License)
         private const val CN_APP_SALT1 = "24cf11fb14a84f0683e7cadf7c788ba2"
         private const val CN_LK2_SALT = "ce8dd6509bf20296fceb94793c8c10bd"
         internal const val CN_X4_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
         internal const val CN_X6_SALT = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
-        internal const val OS_WEB_SALT2 = "h4c1d6ywfq5bsbnbhm1bzq7bxzzv6srt"
         private const val CN_PASSPORT_SALT = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS"
         // Referenced from seriaati/genshin.py (MIT)
         internal const val CN_SIGNIN_SALT = "LyD1rXqMv2GJhnwdvCBjFOKGiKuLY3aO"
@@ -815,7 +670,5 @@ class PassportRemoteClient(
         private const val CN_ROLE_UA = CN_UA
         private const val CN_AUTHKEY_UA =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 miHoYoBBS/$CN_AUTHKEY_APP_VERSION"
-        internal const val OS_UA =
-            "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 miHoYoBBSOversea/$OS_APP_VERSION"
     }
 }

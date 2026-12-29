@@ -48,7 +48,7 @@ data class DailyNoteFetchOutcome(
 
 /**
  * Fetches Real-Time Notes (实时便笺) for Genshin Impact, Honkai: Star Rail, and Zenless Zone Zero
- * using existing Miyoushe (CN) or HoYoLAB (OS) passport sessions.
+ * using existing Miyoushe (CN) passport sessions.
  *
  * Endpoint routes, DS2 signing rules, device headers, risk-verify handling, and response schemas referenced from:
  * - Scighost/Starward (MIT License): https://github.com/Scighost/Starward
@@ -137,12 +137,10 @@ class DailyNoteRemoteClient(
             var activeSession = session
             var sessionUpdated = false
 
-            if (session.region == PassportRegion.CN_MIYOUSHE) {
-                val ensured = passportRemoteClient.ensureCnWebTokens(session).getOrThrow()
-                if (ensured != session) {
-                    activeSession = ensured
-                    sessionUpdated = true
-                }
+            val ensured = passportRemoteClient.ensureCnWebTokens(session).getOrThrow()
+            if (ensured != session) {
+                activeSession = ensured
+                sessionUpdated = true
             }
 
             val deviceFp = getCachedDeviceFpOrEmpty(activeSession.region, activeSession.deviceId)
@@ -150,9 +148,7 @@ class DailyNoteRemoteClient(
             val data = try {
                 requestDailyNoteData(activeSession, role, deviceFp)
             } catch (e: PassportApiException) {
-                if (e.retcode == -100 && activeSession.region == PassportRegion.CN_MIYOUSHE &&
-                    activeSession.stoken.isNotBlank() && activeSession.mid.isNotBlank()
-                ) {
+                if (e.retcode == -100 && activeSession.stoken.isNotBlank() && activeSession.mid.isNotBlank()) {
                     val refreshed = passportRemoteClient
                         .ensureCnWebTokens(activeSession, forceRefresh = true)
                         .getOrThrow()
@@ -161,7 +157,6 @@ class DailyNoteRemoteClient(
                     requestDailyNoteData(activeSession, role, deviceFp)
                 } else if (isRiskVerifyRetcode(e.retcode)) {
                     if (allowWidgetFallback &&
-                        activeSession.region == PassportRegion.CN_MIYOUSHE &&
                         activeSession.stoken.isNotBlank() &&
                         (role.gameType == GameType.GENSHIN || role.gameType == GameType.STAR_RAIL)
                     ) {
@@ -220,13 +215,8 @@ class DailyNoteRemoteClient(
     ): JsonObject {
         val encodedRegion = URLEncoder.encode(role.region, StandardCharsets.UTF_8.name())
         val encodedUid = URLEncoder.encode(role.gameUid, StandardCharsets.UTF_8.name())
-        val isCn = session.region == PassportRegion.CN_MIYOUSHE
 
-        val cookie = if (isCn) {
-            passportRemoteClient.buildCnWebCookieHeader(session)
-        } else {
-            passportRemoteClient.buildOsCookieHeader(session)
-        }
+        val cookie = passportRemoteClient.buildCnWebCookieHeader(session)
         if (cookie.isBlank()) {
             throw PassportApiException(-100, mapErrorMessage(-100, "缺少可用登录凭证"))
         }
@@ -243,74 +233,38 @@ class DailyNoteRemoteClient(
 
         when (role.gameType) {
             GameType.GENSHIN -> {
-                if (isCn) {
-                    val url = "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/dailyNote?role_id=$encodedUid&server=$encodedRegion"
-                    reqBuilder.url(url)
-                        .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X4_SALT, url))
-                        .header("Referer", "https://webstatic.mihoyo.com/")
-                        .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
-                        .header("x-rpc-client_type", "5")
-                        .header("x-rpc-channel", "miyousheluodi")
-                        .header("X-Requested-With", "com.mihoyo.hyperion")
-                        .header("User-Agent", PassportRemoteClient.CN_UA)
-                } else {
-                    val url = "https://sg-act-public-api.hoyolab.com/event/game_record/app/genshin/api/dailyNote?role_id=$encodedUid&server=$encodedRegion"
-                    reqBuilder.url(url)
-                        .header("Referer", "https://act.hoyolab.com/")
-                        .header("x-rpc-app_version", PassportRemoteClient.OS_APP_VERSION)
-                        .header("x-rpc-client_type", "5")
-                        .header("x-rpc-channel", "google")
-                        .header("x-rpc-lang", "zh-cn")
-                        .header("x-rpc-language", "zh-cn")
-                        .header("User-Agent", PassportRemoteClient.OS_UA)
-                }
+                val url = "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/dailyNote?role_id=$encodedUid&server=$encodedRegion"
+                reqBuilder.url(url)
+                    .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X4_SALT, url))
+                    .header("Referer", "https://webstatic.mihoyo.com/")
+                    .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
+                    .header("x-rpc-client_type", "5")
+                    .header("x-rpc-channel", "miyousheluodi")
+                    .header("X-Requested-With", "com.mihoyo.hyperion")
+                    .header("User-Agent", PassportRemoteClient.CN_UA)
             }
 
             GameType.STAR_RAIL -> {
-                if (isCn) {
-                    val url = "https://api-takumi-record.mihoyo.com/game_record/app/hkrpg/api/note?role_id=$encodedUid&server=$encodedRegion"
-                    reqBuilder.url(url)
-                        .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X4_SALT, url))
-                        .header("Referer", "https://webstatic.mihoyo.com/")
-                        .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
-                        .header("x-rpc-client_type", "5")
-                        .header("x-rpc-channel", "miyousheluodi")
-                        .header("X-Requested-With", "com.mihoyo.hyperion")
-                        .header("User-Agent", PassportRemoteClient.CN_UA)
-                } else {
-                    val url = "https://sg-act-public-api.hoyolab.com/event/game_record/app/hkrpg/api/note?role_id=$encodedUid&server=$encodedRegion"
-                    reqBuilder.url(url)
-                        .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.OS_WEB_SALT2, url))
-                        .header("Referer", "https://act.hoyolab.com/")
-                        .header("x-rpc-app_version", PassportRemoteClient.OS_APP_VERSION)
-                        .header("x-rpc-client_type", "5")
-                        .header("x-rpc-channel", "google")
-                        .header("x-rpc-lang", "zh-cn")
-                        .header("x-rpc-language", "zh-cn")
-                        .header("User-Agent", PassportRemoteClient.OS_UA)
-                }
+                val url = "https://api-takumi-record.mihoyo.com/game_record/app/hkrpg/api/note?role_id=$encodedUid&server=$encodedRegion"
+                reqBuilder.url(url)
+                    .header("DS", passportRemoteClient.createGameRecordDs2(PassportRemoteClient.CN_X4_SALT, url))
+                    .header("Referer", "https://webstatic.mihoyo.com/")
+                    .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
+                    .header("x-rpc-client_type", "5")
+                    .header("x-rpc-channel", "miyousheluodi")
+                    .header("X-Requested-With", "com.mihoyo.hyperion")
+                    .header("User-Agent", PassportRemoteClient.CN_UA)
             }
 
             GameType.ZZZ -> {
-                if (isCn) {
-                    val url = "https://api-takumi-record.mihoyo.com/event/game_record_zzz/api/zzz/note?role_id=$encodedUid&server=$encodedRegion"
-                    reqBuilder.url(url)
-                        .header("Referer", "https://act.mihoyo.com/")
-                        .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
-                        .header("x-rpc-channel", "miyousheluodi")
-                        .header("x-rpc-lang", "zh-cn")
-                        .header("x-rpc-language", "zh-cn")
-                        .header("User-Agent", PassportRemoteClient.CN_UA)
-                } else {
-                    val url = "https://sg-act-public-api.hoyolab.com/event/game_record_zzz/api/zzz/note?role_id=$encodedUid&server=$encodedRegion"
-                    reqBuilder.url(url)
-                        .header("Referer", "https://act.hoyolab.com/")
-                        .header("x-rpc-app_version", PassportRemoteClient.OS_APP_VERSION)
-                        .header("x-rpc-channel", "google")
-                        .header("x-rpc-lang", "zh-cn")
-                        .header("x-rpc-language", "zh-cn")
-                        .header("User-Agent", PassportRemoteClient.OS_UA)
-                }
+                val url = "https://api-takumi-record.mihoyo.com/event/game_record_zzz/api/zzz/note?role_id=$encodedUid&server=$encodedRegion"
+                reqBuilder.url(url)
+                    .header("Referer", "https://act.mihoyo.com/")
+                    .header("x-rpc-app_version", PassportRemoteClient.CN_ROLE_APP_VERSION)
+                    .header("x-rpc-channel", "miyousheluodi")
+                    .header("x-rpc-lang", "zh-cn")
+                    .header("x-rpc-language", "zh-cn")
+                    .header("User-Agent", PassportRemoteClient.CN_UA)
             }
         }
 
@@ -403,14 +357,12 @@ class DailyNoteRemoteClient(
         return fp
     }
 
-    private fun fetchDeviceFpOrEmpty(region: PassportRegion, deviceId: String): String {
+    private fun fetchDeviceFpOrEmpty(
+        @Suppress("UNUSED_PARAMETER") region: PassportRegion,
+        deviceId: String
+    ): String {
         return try {
-            val isCn = region == PassportRegion.CN_MIYOUSHE
-            val endpoint = if (isCn) {
-                "https://public-data-api.mihoyo.com/device-fp/api/getFp"
-            } else {
-                "https://sg-public-data-api.hoyoverse.com/device-fp/api/getFp"
-            }
+            val endpoint = "https://public-data-api.mihoyo.com/device-fp/api/getFp"
             val meta = resolveDeviceMeta()
 
             val extFields = buildJsonObject {
@@ -425,8 +377,8 @@ class DailyNoteRemoteClient(
                 put("devId", "REL")
                 put("buildTags", "release-keys")
                 put("buildType", "user")
-                put("packageName", if (isCn) "com.mihoyo.hyperion" else "com.mihoyo.hoyolab")
-                put("packageVersion", if (isCn) "2.44.0" else "2.56.0")
+                put("packageName", "com.mihoyo.hyperion")
+                put("packageVersion", "2.44.0")
                 put("networkType", "WiFi")
                 put("isRoot", 0)
                 put("debugStatus", 0)
@@ -441,13 +393,9 @@ class DailyNoteRemoteClient(
                 put("seed_time", System.currentTimeMillis().toString())
                 put("platform", "2")
                 put("device_fp", Random.nextLong(1_000_000_000L, 9_999_999_999L).toString())
-                put("app_name", if (isCn) "bbs_cn" else "bbs_oversea")
+                put("app_name", "bbs_cn")
                 put("ext_fields", extFields)
-                if (isCn) {
-                    put("bbs_device_id", deviceId)
-                } else {
-                    put("hoyolab_device_id", deviceId)
-                }
+                put("bbs_device_id", deviceId)
             }.toString()
 
             val req = Request.Builder()

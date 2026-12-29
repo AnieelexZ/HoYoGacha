@@ -190,7 +190,7 @@ fun AboutScreen(
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
-                    title = "关于米游抽卡记录",
+                    title = "关于 HoYo Wish",
                     summary = "版本 v${BuildConfig.VERSION_NAME} · GPL-3.0 开源 · 纯本地存储",
                     onClick = { showAboutDialog = true }
                 )
@@ -286,7 +286,7 @@ fun AboutScreen(
     GlassDialog(
         show = showAboutDialog,
         backdrop = backdrop,
-        title = "米游抽卡记录 v${BuildConfig.VERSION_NAME}",
+        title = "HoYo Wish v${BuildConfig.VERSION_NAME}",
         summary = "GNU GPL v3.0 开源 · 支持原神 / 星铁 / 绝区零",
         onDismissRequest = { showAboutDialog = false }
     ) {
