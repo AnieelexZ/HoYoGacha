@@ -74,22 +74,43 @@ Test-only dependency:
   https://github.com/Scighost/Starward
   Reference for historical time-windowed 50/50 off-banner rules in
   app/src/main/java/com/hoyogacha/app/domain/OffBannerRules.kt, and for
-  Game Record / Real-Time Notes (实时便笺) endpoints, DS2 signing, and
-  response schemas in
+  Game Record / Real-Time Notes (实时便笺) endpoints, DS2 signing, Android
+  device headers, and response schemas in
+  app/src/main/java/com/hoyogacha/app/data/remote/DailyNoteRemoteClient.kt.
+
+- seriaati/genshin.py (MIT License)
+  https://github.com/seriaati/genshin.py
+  Reference for Zenless Zone Zero 2.0 Real-Time Notes fields
+  (temple_running / auto_work) in
+  app/src/main/java/com/hoyogacha/app/data/remote/DailyNoteRemoteClient.kt.
+
+- Ljzd-PRO/nonebot-plugin-mystool (MIT License)
+  https://github.com/Ljzd-PRO/nonebot-plugin-mystool
+  Reference for CN Honkai: Star Rail widget endpoint
+  (/game_record/app/hkrpg/aapi/widget) headers and DS2 signing in
+  app/src/main/java/com/hoyogacha/app/data/remote/DailyNoteRemoteClient.kt.
+
+- AUTO-MAS-Project/AUTO-MAS (AGPL-3.0)
+  https://github.com/AUTO-MAS-Project/AUTO-MAS
+  Protocol and error-code reference only (no source code copied) for
+  Miyoushe risk-verification retcodes (1034 / 5003 / 10035 / 10041) and
+  Star Rail widget header compatibility in
   app/src/main/java/com/hoyogacha/app/data/remote/DailyNoteRemoteClient.kt.
 
 - Mar-7th/StarRailRes (AGPL-3.0)
   https://github.com/Mar-7th/StarRailRes
-  Metadata JSON and character/light-cone icons are dynamically fetched by
-  the client device at runtime via jsDelivr CDN. No StarRailRes assets are
-  committed to this repository or bundled in the APK.
+  Metadata JSON, character/light-cone icons, and the Trailblaze Power icon
+  (icon/item/11.png) are dynamically fetched by the client device at runtime
+  via jsDelivr CDN. No StarRailRes assets are committed to this repository
+  or bundled in the APK.
 
 - EnkaNetwork/API-docs & enka.network
   https://github.com/EnkaNetwork/API-docs
   Zenless Zone Zero metadata and icons fetched at runtime via jsDelivr / CDN.
 
 - Project Amber (gi.yatta.moe)
-  Genshin Impact metadata and icons fetched at runtime.
+  Genshin Impact metadata, character/weapon icons, and Original Resin icon
+  (UI_ItemIcon_210.png) fetched at runtime.
 
 - Hakush.in (api.hakush.in)
   Zenless Zone Zero Bangboo metadata and fallback icons fetched at runtime.
@@ -100,8 +121,10 @@ Test-only dependency:
   dynamically by the client device at runtime via jsDelivr CDN. No assets
   from ZZZ-Plugin are committed to this repository or bundled in the APK.
 
-- UIGF-org (UIGF v4.2 / v4.1 / v4.0, SRGF v1.0 & mihoyo-api-sdk schemas)
+- UIGF-org & UIGF-org/mihoyo-api-sdk (MIT License)
   https://uigf.org
+  https://github.com/UIGF-org/mihoyo-api-sdk
+  UIGF v4.2 / v4.1 / v4.0, SRGF v1.0 specifications, and Game Record API schemas.
 
 - miHoYo / HoYoverse public static Wiki & Game Record endpoints
   https://api-takumi-static.mihoyo.com

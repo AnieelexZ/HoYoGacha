@@ -50,9 +50,12 @@ data class DailyNoteFetchOutcome(
  * Fetches Real-Time Notes (实时便笺) for Genshin Impact, Honkai: Star Rail, and Zenless Zone Zero
  * using existing Miyoushe (CN) or HoYoLAB (OS) passport sessions.
  *
- * Endpoint routes, DS2 signing rules, and response schemas referenced from:
+ * Endpoint routes, DS2 signing rules, device headers, risk-verify handling, and response schemas referenced from:
  * - Scighost/Starward (MIT License): https://github.com/Scighost/Starward
- * - UIGF-org/mihoyo-api-sdk
+ * - UIGF-org/mihoyo-api-sdk (MIT License): https://github.com/UIGF-org/mihoyo-api-sdk
+ * - seriaati/genshin.py (MIT License): https://github.com/seriaati/genshin.py (ZZZ 2.0 temple_running / auto_work fields)
+ * - Ljzd-PRO/nonebot-plugin-mystool (MIT License): https://github.com/Ljzd-PRO/nonebot-plugin-mystool (CN HSR widget endpoint)
+ * - AUTO-MAS-Project/AUTO-MAS (AGPL-3.0, protocol/error-code reference only, no code copied): https://github.com/AUTO-MAS-Project/AUTO-MAS
  */
 class DailyNoteRemoteClient(
     private val passportRemoteClient: PassportRemoteClient,

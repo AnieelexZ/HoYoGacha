@@ -6,6 +6,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.hoyogacha.app.data.local.AppDatabase
+import com.hoyogacha.app.data.local.DailyNoteCacheStore
 import com.hoyogacha.app.data.local.PassportSessionStore
 import com.hoyogacha.app.data.local.UserPreferencesStore
 import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
@@ -24,6 +25,8 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
     val userPreferencesStore: UserPreferencesStore by lazy { UserPreferencesStore(this) }
 
     val passportSessionStore: PassportSessionStore by lazy { PassportSessionStore(this) }
+
+    val dailyNoteCacheStore: DailyNoteCacheStore by lazy { DailyNoteCacheStore(this) }
 
     val passportRemoteClient: PassportRemoteClient by lazy { PassportRemoteClient() }
 

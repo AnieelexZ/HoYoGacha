@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.hoyogacha.app.data.local.BoundGameRole
+import com.hoyogacha.app.data.local.DailyNoteCacheStore
 import com.hoyogacha.app.data.local.GachaAccountEntity
 import com.hoyogacha.app.data.local.GachaRecordEntity
 import com.hoyogacha.app.data.local.PassportSessionStore
@@ -25,6 +26,7 @@ import com.hoyogacha.app.model.BannerConfig
 import com.hoyogacha.app.model.FetchProgress
 import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.model.ParsedGachaUrl
+import com.hoyogacha.app.model.RoleDailyNote
 import com.hoyogacha.app.model.RoleDailyNoteState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -129,7 +131,8 @@ class MainViewModel(
     private val userPreferencesStore: UserPreferencesStore,
     private val passportSessionStore: PassportSessionStore,
     private val passportRemoteClient: PassportRemoteClient,
-    private val dailyNoteRemoteClient: DailyNoteRemoteClient
+    private val dailyNoteRemoteClient: DailyNoteRemoteClient,
+    private val dailyNoteCacheStore: DailyNoteCacheStore
 ) : ViewModel() {
 
     private val initialSelection = userPreferencesStore.loadSelection()
@@ -155,16 +158,20 @@ class MainViewModel(
     private var qrPollJob: Job? = null
     private var dailyNoteBatchJob: Job? = null
 
+    @Volatile
+    private var dailyNoteCacheHydrated = false
+
     init {
         // Load cached icon index off the Main Thread immediately (no network)
         viewModelScope.launch(Dispatchers.IO) {
             iconRepository.loadDiskCacheIfNeeded()
         }
-        // Defer Room housekeeping & Keystore decryption until first frame settles
+        // Defer Room housekeeping, Keystore decryption, and daily note cache hydration until first frame settles
         viewModelScope.launch(Dispatchers.IO) {
             delay(800L)
             repository.cleanupLegacyAndDemoData()
             passportSessionStore.ensureLoaded()
+            hydrateDailyNoteCacheIfNeeded()
         }
         // Stagger pre-warming of inactive games and current game's records tab
         viewModelScope.launch(Dispatchers.Default) {
@@ -626,6 +633,7 @@ class MainViewModel(
             .onSuccess {
                 val noteKey = dailyNoteKey(sessionKey, role.roleKey)
                 dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value - noteKey
+                dailyNoteCacheStore.removeKey(noteKey)
                 _events.tryEmit(
                     UiEvent.ShowMessage("已移除 ${role.gameType.shortName} · ${role.displayName}（误移除可点击右上角刷新按钮重新获取）")
                 )
@@ -640,6 +648,7 @@ class MainViewModel(
             .onSuccess {
                 val prefix = "$sessionKey::"
                 dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value.filterKeys { !it.startsWith(prefix) }
+                dailyNoteCacheStore.removeBySessionPrefix(prefix)
                 _events.tryEmit(UiEvent.ShowMessage("已退出并清除该通行证的本地加密凭证"))
             }
             .onFailure { err ->
@@ -651,9 +660,51 @@ class MainViewModel(
     // 实时便笺（原神 / 崩坏：星穹铁道 / 绝区零）
     // =========================================================================
 
+    private fun hydrateDailyNoteCacheIfNeeded() {
+        if (dailyNoteCacheHydrated) return
+        val snapshot = dailyNoteCacheStore.loadSnapshot()
+        if (snapshot.notesByKey.isNotEmpty()) {
+            val currentMap = dailyNotesByKeyFlow.value
+            val merged = LinkedHashMap(currentMap)
+            var changed = false
+            for ((key, note) in snapshot.notesByKey) {
+                if (key !in merged) {
+                    merged[key] = RoleDailyNoteState.Success(note)
+                    changed = true
+                }
+            }
+            if (changed) {
+                dailyNotesByKeyFlow.value = merged
+            }
+        }
+        dailyNoteCacheHydrated = true
+    }
+
+    fun persistDailyNotesSnapshot() {
+        val currentMap = dailyNotesByKeyFlow.value
+        if (currentMap.isEmpty()) return
+        val notes = LinkedHashMap<String, RoleDailyNote>()
+        for ((key, state) in currentMap) {
+            val note = when (state) {
+                is RoleDailyNoteState.Success -> state.note
+                is RoleDailyNoteState.Loading -> state.previous
+                is RoleDailyNoteState.Error -> state.previous
+                RoleDailyNoteState.Idle -> null
+            }
+            if (note != null) {
+                notes[key] = note
+            }
+        }
+        if (notes.isNotEmpty()) {
+            dailyNoteCacheStore.persistCurrentState(notes)
+        }
+    }
+
     fun loadDailyNotesIfNeeded() {
         viewModelScope.launch(Dispatchers.IO) {
             passportSessionStore.ensureLoaded()
+            hydrateDailyNoteCacheIfNeeded()
+            val snapshot = dailyNoteCacheStore.loadSnapshot()
             val sessions = passportSessionStore.sessions.value
             val now = System.currentTimeMillis()
             val currentMap = dailyNotesByKeyFlow.value
@@ -662,16 +713,26 @@ class MainViewModel(
                     for (role in session.boundRoles) {
                         val key = dailyNoteKey(session.sessionKey, role.roleKey)
                         val existing = currentMap[key]
-                        val isFresh = existing is RoleDailyNoteState.Success &&
-                            (now - existing.note.fetchedAtMillis) < DAILY_NOTE_CACHE_TTL_MS
-                        val isLoading = existing is RoleDailyNoteState.Loading
-                        if (!isFresh && !isLoading) {
+                        if (existing is RoleDailyNoteState.Loading) continue
+                        val cachedNote = (existing as? RoleDailyNoteState.Success)?.note
+                            ?: snapshot.notesByKey[key]
+                        val lastAutoAt = snapshot.lastAutoQueryAtByKey[key]
+                        if (DailyNoteCacheStore.shouldAutoRefreshRole(
+                                cachedNote = cachedNote,
+                                lastAutoQueryAtMillis = lastAutoAt,
+                                nowMillis = now
+                            )
+                        ) {
                             add(session to role)
                         }
                     }
                 }
             }
             if (targets.isEmpty() || dailyNoteBatchJob?.isActive == true) return@launch
+            dailyNoteCacheStore.recordAutoQueryAttempt(
+                keys = targets.map { (session, role) -> dailyNoteKey(session.sessionKey, role.roleKey) },
+                timestampMillis = now
+            )
             launchDailyNoteBatch(targets)
         }
     }
@@ -680,6 +741,7 @@ class MainViewModel(
         if (isRefreshingAllDailyNotesFlow.value) return
         viewModelScope.launch(Dispatchers.IO) {
             passportSessionStore.ensureLoaded()
+            hydrateDailyNoteCacheIfNeeded()
             val targets = passportSessionStore.sessions.value.flatMap { session ->
                 session.boundRoles.map { role -> session to role }
             }
@@ -741,6 +803,11 @@ class MainViewModel(
             if (updatedSession != null) {
                 passportSessionStore.upsertSession(updatedSession, preserveHiddenRoles = true)
             }
+            dailyNoteCacheStore.saveNote(
+                key = key,
+                note = outcome.note,
+                markAutoQueryTimestamp = true
+            )
             dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (key to RoleDailyNoteState.Success(outcome.note))
         }.onFailure { err ->
             dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (
@@ -1166,7 +1233,8 @@ class MainViewModel(
         private val userPreferencesStore: UserPreferencesStore,
         private val passportSessionStore: PassportSessionStore,
         private val passportRemoteClient: PassportRemoteClient,
-        private val dailyNoteRemoteClient: DailyNoteRemoteClient
+        private val dailyNoteRemoteClient: DailyNoteRemoteClient,
+        private val dailyNoteCacheStore: DailyNoteCacheStore
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1176,14 +1244,13 @@ class MainViewModel(
                 userPreferencesStore = userPreferencesStore,
                 passportSessionStore = passportSessionStore,
                 passportRemoteClient = passportRemoteClient,
-                dailyNoteRemoteClient = dailyNoteRemoteClient
+                dailyNoteRemoteClient = dailyNoteRemoteClient,
+                dailyNoteCacheStore = dailyNoteCacheStore
             ) as T
         }
     }
 
     companion object {
-        private const val DAILY_NOTE_CACHE_TTL_MS = 5L * 60L * 1000L
-
         private fun dailyNoteKey(sessionKey: String, roleKey: String): String =
             "$sessionKey::$roleKey"
     }

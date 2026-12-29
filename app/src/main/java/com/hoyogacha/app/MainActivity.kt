@@ -19,6 +19,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import com.hoyogacha.app.ui.components.AppIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -93,7 +97,8 @@ class MainActivity : ComponentActivity() {
                         userPreferencesStore = app.userPreferencesStore,
                         passportSessionStore = app.passportSessionStore,
                         passportRemoteClient = app.passportRemoteClient,
-                        dailyNoteRemoteClient = app.dailyNoteRemoteClient
+                        dailyNoteRemoteClient = app.dailyNoteRemoteClient,
+                        dailyNoteCacheStore = app.dailyNoteCacheStore
                     )
                 )
                 HoYoGachaRoot(viewModel = viewModel)
@@ -108,6 +113,19 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.persistDailyNotesSnapshot()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { AppTab.entries.size })
     val currentTab = AppTab.entries[pagerState.currentPage]

@@ -39,7 +39,7 @@
 - **极简体积与纯矢量图标**
   内联实际用到的 17 个矢量图标（Apache-2.0）、替换为纯矢量自适应启动图标（支持 Android 13+/澎湃OS 单色主题图标），并开启 R8 全量代码/资源压缩与 ART Baseline Profile，单 dex 体积仅 **3.80 MB**、正式安装包约 **2.1 MiB**，Coil 头像磁盘缓存封顶 **24 MB**。
 - **三游实时便笺与纯本地离线安全**
-  「我的」页基于米游社 / HoYoLAB 登录态实时展示原神、星铁与绝区零的体力与日常进度（支持国服防 1034 小组件回退）；抽卡记录全部保存在本地 Room 数据库（多 UID 增量合并去重，无任何开发者自有服务器或统计 SDK），登录凭证经 Android Keystore `AES-256-GCM` 加密保存（拒绝明文回退），不落盘临时 `authkey` 链接，并已禁用系统备份（`android:allowBackup="false"`）。
+  「我的」页基于米游社 / HoYoLAB 登录态实时展示原神、星铁与绝区零的体力与日常进度（支持国服防 1034 / 10035 小组件回退、游戏内体力图标与 30 分钟本地缓存冷却，手动刷新随时可用）；抽卡记录全部保存在本地 Room 数据库（多 UID 增量合并去重，无任何开发者自有服务器或统计 SDK），登录凭证经 Android Keystore `AES-256-GCM` 加密保存（拒绝明文回退），不落盘临时 `authkey` 链接，并已禁用系统备份（`android:allowBackup="false"`）。
 
 ---
 
@@ -93,7 +93,7 @@
 ```text
 app/src/main/java/com/hoyogacha/app/
 ├── data/
-│   ├── local/       # Room 数据库、账号/记录实体、偏好记忆与 fail-closed Keystore 凭证存储
+│   ├── local/       # Room 数据库、账号/记录实体、偏好记忆、实时便笺本地缓存与 fail-closed Keystore 凭证存储
 │   ├── remote/      # 抽卡 API 客户端、实时便笺客户端、通行证客户端与头像图库
 │   └── repository/  # 数据合并、去重与迁移协调（不落盘 authkey）
 ├── domain/          # 保底/统计计算器、时间窗 50/50 歪池规则、UIGF v4.2/v4.1/v4.0 编解码
@@ -145,12 +145,17 @@ app/src/main/java/com/hoyogacha/app/
 感谢以下开源项目与社区数据源（完整说明见 [`NOTICE`](NOTICE)）：
 
 - **UI 组件与图标**：[`compose-miuix-ui/miuix`](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）、AndroidX Material Icons（Apache-2.0，内联于 [`AppIcons.kt`](app/src/main/java/com/hoyogacha/app/ui/components/AppIcons.kt)）
-- **标准与规则参考**：[UIGF-org](https://uigf.org)（UIGF v4.2 / v4.1 / v4.0、SRGF v1.0、`mihoyo-api-sdk`）、[`Scighost/Starward`](https://github.com/Scighost/Starward)（MIT，参考时间窗 50/50 规则与实时便笺接口/签名规范）
+- **标准与规则参考**：
+  - [UIGF-org](https://uigf.org)（UIGF v4.2 / v4.1 / v4.0、SRGF v1.0、[`mihoyo-api-sdk`](https://github.com/UIGF-org/mihoyo-api-sdk) MIT）
+  - [`Scighost/Starward`](https://github.com/Scighost/Starward)（MIT，参考时间窗 50/50 规则与三游实时便笺接口/签名/设备头规范）
+  - [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT，参考绝区零 2.0 随便观/百通宝实时便笺字段）
+  - [`Ljzd-PRO/nonebot-plugin-mystool`](https://github.com/Ljzd-PRO/nonebot-plugin-mystool)（MIT，参考国服星铁小组件便笺接口与请求头规范）
+  - [`AUTO-MAS-Project/AUTO-MAS`](https://github.com/AUTO-MAS-Project/AUTO-MAS)（AGPL-3.0，仅参考米游社风控验证码错误码集合与星铁小组件请求头兼容说明，未复制源码）
 - **运行时图标数据源**（均由客户端在运行时动态请求，**不随源码或 APK 分发**）：
-  - [`Mar-7th/StarRailRes`](https://github.com/Mar-7th/StarRailRes)（AGPL-3.0，经 jsDelivr 加载）
+  - [`Mar-7th/StarRailRes`](https://github.com/Mar-7th/StarRailRes)（AGPL-3.0，经 jsDelivr 加载角色/光锥与开拓力图标）
   - [`ZZZure/ZZZ-Plugin`](https://github.com/ZZZure/ZZZ-Plugin)（AGPL-3.0，经 jsDelivr 加载绝区零电量图标）
   - [`EnkaNetwork/API-docs`](https://github.com/EnkaNetwork/API-docs) & `enka.network`
-  - Project Amber（`gi.yatta.moe`）
+  - Project Amber（`gi.yatta.moe`，原神角色/武器与原粹树脂图标）
   - Hakush.in（`api.hakush.in`）
   - 米游社观测枢公开静态接口（`api-takumi-static.mihoyo.com`）
 

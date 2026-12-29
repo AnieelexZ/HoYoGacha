@@ -74,6 +74,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -698,13 +702,24 @@ private fun DailyNoteMetricItem(
     }
 }
 
+private val NOTE_TIME_HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val NOTE_DATE_TIME_M_D: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日 HH:mm")
+
 private fun formatRelativeUpdateTime(fetchedAtMillis: Long): String {
-    val diffMs = (System.currentTimeMillis() - fetchedAtMillis).coerceAtLeast(0L)
+    val nowMillis = System.currentTimeMillis()
+    val diffMs = (nowMillis - fetchedAtMillis).coerceAtLeast(0L)
     val minutes = diffMs / 60_000L
+    if (minutes < 1L) return "刚刚"
+    if (minutes < 60L) return "${minutes}分钟前"
+
+    val zoneId = ZoneId.systemDefault()
+    val targetZoned = Instant.ofEpochMilli(fetchedAtMillis).atZone(zoneId)
+    val today = LocalDate.now(zoneId)
+    val targetDate = LocalDate.from(targetZoned)
     return when {
-        minutes < 1L -> "刚刚"
-        minutes < 60L -> "${minutes}分钟前"
-        else -> SimpleDateFormat("HH:mm", Locale.US).format(Date(fetchedAtMillis))
+        targetDate == today -> targetZoned.format(NOTE_TIME_HH_MM)
+        targetDate == today.minusDays(1) -> "昨天 ${targetZoned.format(NOTE_TIME_HH_MM)}"
+        else -> targetZoned.format(NOTE_DATE_TIME_M_D)
     }
 }
 
