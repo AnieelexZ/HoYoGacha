@@ -130,7 +130,7 @@ class PassportRemoteClient(
                     return@runCatching QrPollState.ExpiredOrCancelled("二维码已过期，请点击刷新重新生成")
                 }
                 if (retcode == -3505) {
-                    return@runCatching QrPollState.ExpiredOrCancelled("你已在米游社取消本次扫码授权")
+                    return@runCatching QrPollState.ExpiredOrCancelled("已在米游社取消本次扫码授权")
                 }
                 if (retcode != 0) {
                     val msg = root["message"]?.jsonPrimitive?.contentOrNull ?: "状态查询失败"
@@ -456,7 +456,7 @@ class PassportRemoteClient(
     }
 
     // =========================================================================
-    // 5. CN Web Token Exchange (SToken -> LToken / CookieToken for Daily Note)
+    // 4. CN Web Token Exchange (SToken -> LToken / CookieToken for Daily Note & Check-In)
     // =========================================================================
 
     suspend fun ensureCnWebTokens(

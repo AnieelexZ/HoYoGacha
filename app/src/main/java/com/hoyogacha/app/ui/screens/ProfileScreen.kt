@@ -301,7 +301,7 @@ fun ProfileScreen(
             }
         }
 
-        // Section 2: Multi-Account Management
+        // Section 3: Multi-Account Management
         item(key = "accounts_section_title") {
             Spacer(modifier = Modifier.height(4.dp))
             SmallTitle(text = "我的账号管理 (${uiState.allAccounts.size})")
@@ -832,7 +832,7 @@ private fun AccountManageCard(
                             append(account.region)
                             append(" · ")
                         }
-                        append("最近更新: ")
+                        append("最近更新：")
                         append(syncTimeText)
                     },
                     style = MiuixTheme.textStyles.footnote2,
@@ -897,7 +897,7 @@ private fun DailyCheckInCard(
                         state?.status == CheckInStatus.NOT_SIGNED -> {
                             append(regionLabel)
                             if (state.todayAwardText.isNotBlank()) {
-                                append(" · 今日: ")
+                                append(" · 今日：")
                                 append(state.todayAwardText)
                             } else {
                                 append(" · 待签到")

@@ -129,10 +129,18 @@ Test-only dependency:
   UIGF v4.2 / v4.1 / v4.0, SRGF v1.0 specifications, and Game Record API schemas.
 
 - miHoYo / HoYoverse, Geetest & GitHub public endpoints (runtime only)
-  https://api-takumi-static.mihoyo.com
+  https://public-operation-{hk4e,hkrpg,nap}.mihoyo.com
+  https://public-operation-{hk4e,hkrpg,nap}-sg.hoyoverse.com
+  https://passport-api.miyoushe.com
+  https://api-takumi.miyoushe.com
+  https://api-takumi.mihoyo.com
   https://api-takumi-record.mihoyo.com
-  https://public-data-api.mihoyo.com
+  https://api-takumi-static.mihoyo.com
   https://act-nap-api.mihoyo.com
+  https://act.mihoyo.com
+  https://public-data-api.mihoyo.com
+  https://ys.mihoyo.com
+  https://sr.mihoyo.com
   https://static.geetest.com
   https://api.github.com
 

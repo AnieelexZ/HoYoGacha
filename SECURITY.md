@@ -4,8 +4,8 @@
 
 | 版本 | 是否接收安全修复 |
 | :--- | :--- |
-| `1.6.x` | ✅ 是 |
-| `< 1.6.0` | ❌ 否（请升级至最新正式版） |
+| `2.x` | ✅ 是 |
+| `< 2.0.0` | ❌ 否（请升级至最新正式版） |
 
 ## 本地安全模型
 
@@ -13,7 +13,7 @@
 - **凭证保护**：米游社登录态仅在内存中与经 **Android Keystore `AES-256-GCM`** 加密的 `SharedPreferences` 中处理；若硬件/系统加密不可用，应用会拒绝明文落盘（fail-closed）。
 - **不落盘临时 `authkey`**：同步完成后不会将含 `authkey` 的原始抽卡链接持久化至数据库，并在启动时自动清理旧版遗留的 `lastUrl`。
 - **禁止系统备份**：`android:allowBackup="false"`，避免加密凭证或本地记录被云备份或 `adb backup` 导出。
-- **WebView 加固**：内置登录与云游戏 WebView 禁用文件/内容访问与混合内容（`MIXED_CONTENT_NEVER_ALLOW`），仅对受信任官方域名授予 DRM 权限，并严格限制外部协议与 `intent://` 目标包名。
+- **WebView 加固**：内置云游戏与交互式 Geetest 安全验证 WebView 均禁用文件/内容访问与混合内容（`MIXED_CONTENT_NEVER_ALLOW`），严格限制域名白名单与外部协议/`intent://` 目标包名，云游戏 DRM 权限仅对受信任官方域名授予。
 
 ## 报告安全漏洞
 

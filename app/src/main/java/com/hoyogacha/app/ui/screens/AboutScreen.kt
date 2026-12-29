@@ -118,7 +118,7 @@ fun AboutScreen(
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
                     title = "导入 UIGF / SRGF JSON 文件",
-                    summary = "支持 UIGF v4.2（含千星奇域）/ v4.1 / v4.0、旧版 v3.0 与 SRGF v1.0",
+                    summary = "支持 UIGF v4.2（含千星奇域）/ v4.1 / v4.0、v2.x/v3.0 与 SRGF v1.0",
                     onClick = onRequestImportJson
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))

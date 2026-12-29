@@ -295,7 +295,7 @@ class ItemIconRepository(
         internal const val CURRENT_CATALOG_VERSION = 2
         private const val CACHE_TTL_MILLIS = 7L * 24 * 3600 * 1000
         private const val ICON_USER_AGENT =
-            "HoYoGacha/${BuildConfig.VERSION_NAME} (Android; +https://github.com/AnieelexZ/HoYoGacha)"
+            "HoYoWish/${BuildConfig.VERSION_NAME} (Android; +https://github.com/AnieelexZ/HoYoGacha)"
         private const val HSR_CDN_BASE = "https://cdn.jsdelivr.net/gh/Mar-7th/StarRailRes@master"
         private const val ZZZ_HAKUSH_BANGBOO_URL = "https://api.hakush.in/zzz/data/bangboo.json"
         private const val ZZZ_OFFICIAL_WIKI_BANGBOO_URL =

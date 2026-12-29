@@ -213,7 +213,7 @@ class GachaApiClient(
         if (detectedUid.isBlank() && collectedRecords.isEmpty()) {
             throw GachaApiException(
                 retcode = 0,
-                message = "该链接未查询到任何抽卡记录（游戏内近 6 个月无抽卡记录或服务器不匹配）"
+                message = "该链接未查询到任何抽卡记录（游戏内近期无抽卡记录或服务器不匹配）"
             )
         }
 

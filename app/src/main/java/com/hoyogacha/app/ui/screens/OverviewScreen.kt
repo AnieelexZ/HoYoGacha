@@ -627,7 +627,7 @@ private fun RecordsFilterCard(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             GlassTextField(
                 state = searchState,
-                label = "搜索角色、武器/光锥/音擎名称或日期",
+                label = "搜索角色、武器/光锥/音擎/邦布或日期",
                 useLabelAsPlaceholder = true,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 leadingIcon = {
@@ -1210,13 +1210,13 @@ private fun EmptyOverviewCard(
                 color = MiuixTheme.colorScheme.onSurface
             )
             Text(
-                text = "前往底部「同步」粘贴抽卡历史 URL 自动拉取，或在「我的」中导入 UIGF v4.2 JSON 记录。",
+                text = "前往底部「同步」获取抽卡记录，或在「关于」导入 UIGF JSON 备份。",
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
             Spacer(modifier = Modifier.height(4.dp))
             TextButton(
-                text = "去粘贴抽卡链接同步",
+                text = "前往同步记录",
                 onClick = onNavigateToSync,
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.fillMaxWidth()

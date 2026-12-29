@@ -585,7 +585,7 @@ class MainViewModel(
                             val roleCount = state.session.boundRoles.size
                             _events.tryEmit(
                                 UiEvent.ShowMessage(
-                                    "米游社登录成功并已本地加密保存！检测到 $roleCount 个绑定游戏角色，点击即可一键同步"
+                                    "米游社登录成功并已本地加密保存，检测到 $roleCount 个绑定游戏角色"
                                 )
                             )
                         }.onFailure { err ->
@@ -1433,7 +1433,7 @@ class MainViewModel(
                     }
                 }
 
-                val skippedNote = if (skippedCount > 0) "（已跳过 $skippedCount 个仅支持链接同步的角色）" else ""
+                val skippedNote = if (skippedCount > 0) "（已跳过 $skippedCount 个需云游戏/链接同步的角色）" else ""
                 val msg = if (lastError == null) {
                     "已完成 $successRoles 个角色一键同步，共新增 $totalAdded 条抽卡记录$skippedNote"
                 } else {

@@ -130,7 +130,7 @@ fun SyncScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 ArrowPreference(
                     title = if (uiState.passportSessions.isEmpty()) "米游社扫码登录" else "添加其他米游社账号",
-                    summary = "凭证仅经 Keystore 加密存本机；支持原神 / 绝区零一键同步、三游便笺与签到（星铁国服请用下方云游戏或链接）",
+                    summary = "本地加密保存；支持原神/绝区零一键同步、三游实时便笺与签到（星铁请用下方云游戏或链接）",
                     startAction = {
                         Box(
                             modifier = Modifier
@@ -213,7 +213,7 @@ fun SyncScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "无需 Root 或安装游戏本体，内置打开官方网页版云游戏并进入抽卡历史记录页，自动捕获凭证后立即触发同步（仅支持官服）。《云·绝区零》官方暂未开放网页版，绝区零国服请使用上方米游社一键同步。",
+                        text = "免 Root、免装游戏本体，内置打开官方网页版云游戏并进入抽卡历史页即可自动抓链同步（仅官服；绝区零国服请用上方米游社一键同步）。",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
@@ -255,7 +255,7 @@ fun SyncScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "自动识别 原神（含千星奇域）/ 崩坏：星穹铁道 / 绝区零，支持国服（官服/B服）与国际服全部卡池。",
+                        text = "自动识别原神（含千星奇域）、崩坏：星穹铁道与绝区零，支持国服（官服/B服）与国际服全部卡池。",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
@@ -386,7 +386,7 @@ fun SyncScreen(
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
                     title = "如何获取抽卡历史链接（URL）",
-                    summary = "查看原神、崩铁、绝区零的链接提取方法",
+                    summary = "查看原神、星铁、绝区零的链接提取方法",
                     onClick = { showGuideDialog = true }
                 )
             }
@@ -540,12 +540,12 @@ fun SyncScreen(
         show = showGuideDialog,
         backdrop = backdrop,
         title = "如何获取抽卡历史链接",
-        summary = "本应用仅在本地处理数据，不会上传您的 authkey 或抽卡记录。",
+        summary = "本应用仅在本地处理数据，不会上传 authkey 或抽卡记录。",
         onDismissRequest = { showGuideDialog = false }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "1. 打开 原神 / 崩坏：星穹铁道 / 绝区零，进入祈愿/跃迁/调频页面并点击「历史记录」，翻 1~2 页确保刷新。",
+                text = "1. 打开原神 / 崩坏：星穹铁道 / 绝区零，进入祈愿/跃迁/调频页面并点击「历史记录」，翻 1~2 页确保刷新。",
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurface
             )
@@ -587,13 +587,13 @@ fun SyncScreen(
         )
     }
 
-    // === Dialog 4: 移除不玩的绑定角色确认 ===
+    // === Dialog 3: 移除不玩的绑定角色确认 ===
     val pendingRemove = rolePendingRemove
     GlassDialog(
         show = pendingRemove != null,
         backdrop = backdrop,
         title = "移除绑定角色",
-        summary = "移除后该角色将不再显示在同步列表与「我的」实时便笺中；若误移除，点击通行证右上角刷新按钮即可重新获取完整角色列表。本机已保存的历史抽卡记录不会被删除。",
+        summary = "移除后该角色将不再显示在同步列表及「我的」每日签到与实时便笺中；误移除可点击通行证右上角刷新按钮恢复，已保存的本地抽卡记录不受影响。",
         onDismissRequest = { rolePendingRemove = null }
     ) {
         if (pendingRemove != null) {
