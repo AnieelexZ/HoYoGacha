@@ -287,7 +287,9 @@ fun HighRankHorizontalStrip(
     modifier: Modifier = Modifier
 ) {
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .consumeHorizontalNestedScroll(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(

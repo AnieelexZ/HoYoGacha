@@ -291,11 +291,7 @@ class MainViewModel(
                     .flatMap { it.highRankHistory }
                     .associate { it.recordId to it.pityUsed }
                 val nonLowRank = records.filterNot { game.isLowRank(it.rankType) }
-                val availableTypes = nonLowRank
-                    .map { it.itemType }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .sorted()
+                val availableTypes = game.sortItemTypes(nonLowRank.map { it.itemType })
                 val optionalBannerCodesPresent = records
                     .map { game.normalizeBannerType(it.uigfGachaType.ifBlank { it.gachaType }) }
                     .toHashSet()
@@ -1469,7 +1465,7 @@ class MainViewModel(
         viewModelScope.launch {
             iconRepository.ensureLoaded(forceRefresh = true)
                 .onSuccess { count ->
-                    _events.tryEmit(UiEvent.ShowMessage("头像图库已更新，共索引 $count 个角色、武器与邦布图标"))
+                    _events.tryEmit(UiEvent.ShowMessage("头像图库已更新，共索引 $count 个角色、武器、光锥、代理人、音擎与邦布图标"))
                 }
                 .onFailure { err ->
                     _events.tryEmit(UiEvent.ShowMessage("图库更新失败：${err.message ?: "请检查网络"}"))

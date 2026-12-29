@@ -69,6 +69,8 @@ import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.components.PityHistoryBarChart
 import com.hoyogacha.app.ui.components.PityProgressBar
 import com.hoyogacha.app.ui.components.RarityDonutChart
+import com.hoyogacha.app.ui.components.blockParentHorizontalSwipe
+import com.hoyogacha.app.ui.components.consumeHorizontalNestedScroll
 import com.hoyogacha.app.ui.theme.GachaColors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -451,7 +453,9 @@ fun OverviewScreen(
                         item(key = "banners_selector") {
                             Box(modifier = belowSubTabsModifier) {
                                 LazyRow(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .consumeHorizontalNestedScroll(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     item(key = "banner_chip_all") {
@@ -621,13 +625,15 @@ private fun RecordsFilterCard(
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .blockParentHorizontalSwipe(),
         insideMargin = PaddingValues(14.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             GlassTextField(
                 state = searchState,
-                label = "搜索角色、武器/光锥/音擎/邦布或日期",
+                label = game.recordsSearchPlaceholder,
                 useLabelAsPlaceholder = true,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 leadingIcon = {
@@ -652,7 +658,12 @@ private fun RecordsFilterCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .consumeHorizontalNestedScroll(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 item {
                     HyperPillChip(
                         label = "全部卡池",
@@ -673,7 +684,12 @@ private fun RecordsFilterCard(
                 }
             }
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .consumeHorizontalNestedScroll(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 item {
                     HyperPillChip(
                         label = "全部稀有度",
@@ -913,7 +929,7 @@ private fun KpiSummaryGrid(
                 } else {
                     "--"
                 },
-                subtitle = if (wins + losses > 0) "不歪 $wins / 歪 $losses" else "仅统计限定角色池",
+                subtitle = if (wins + losses > 0) "不歪 $wins / 歪 $losses" else "仅统计限定${game.primaryCharacterLabel}池",
                 accent = when {
                     winRate == null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
                     winRate >= 0.55f -> GachaColors.LuckyGreen

@@ -29,6 +29,8 @@ enum class GameType(
     val osApiHost: String,
     val defaultApiPath: String,
     val usesRealGachaType: Boolean,
+    val primaryCharacterLabel: String,
+    val recordsSearchPlaceholder: String,
     val banners: List<BannerConfig>,
     val standardHighRankCharacters: Set<String>
 ) {
@@ -46,6 +48,8 @@ enum class GameType(
         osApiHost = "public-operation-hk4e-sg.hoyoverse.com",
         defaultApiPath = "/gacha_info/api/getGachaLog",
         usesRealGachaType = false,
+        primaryCharacterLabel = "角色",
+        recordsSearchPlaceholder = "搜索角色、武器或日期",
         banners = listOf(
             BannerConfig("301", "角色活动祈愿", maxPity = 90, softPity = 74, tracksFiftyFifty = true, isEventBanner = true),
             BannerConfig("302", "武器活动祈愿", maxPity = 80, softPity = 63, tracksFiftyFifty = false, isEventBanner = true),
@@ -127,6 +131,8 @@ enum class GameType(
         osApiHost = "public-operation-hkrpg-sg.hoyoverse.com",
         defaultApiPath = "/common/hkrpg_gacha_record/api/getGachaLog",
         usesRealGachaType = false,
+        primaryCharacterLabel = "角色",
+        recordsSearchPlaceholder = "搜索角色、光锥或日期",
         banners = listOf(
             BannerConfig("11", "角色活动跃迁", maxPity = 90, softPity = 74, tracksFiftyFifty = true, isEventBanner = true),
             BannerConfig("12", "光锥活动跃迁", maxPity = 80, softPity = 66, tracksFiftyFifty = false, isEventBanner = true),
@@ -170,6 +176,8 @@ enum class GameType(
         osApiHost = "public-operation-nap-sg.hoyoverse.com",
         defaultApiPath = "/common/gacha_record/api/getGachaLog",
         usesRealGachaType = true,
+        primaryCharacterLabel = "代理人",
+        recordsSearchPlaceholder = "搜索代理人、音擎、邦布或日期",
         banners = listOf(
             BannerConfig("2", "独家频段", maxPity = 90, softPity = 74, tracksFiftyFifty = true, isEventBanner = true),
             BannerConfig("3", "音擎频段", maxPity = 80, softPity = 65, tracksFiftyFifty = false, isEventBanner = true),
@@ -221,6 +229,35 @@ enum class GameType(
         lowRankCode -> lowRankLabel
         else -> "${rankType}★"
     }
+
+    fun itemTypeSortRank(itemType: String): Int {
+        val normalized = itemType.trim().lowercase()
+        return when (this) {
+            GENSHIN -> when (normalized) {
+                "角色", "character" -> 0
+                "武器", "weapon" -> 1
+                else -> Int.MAX_VALUE
+            }
+
+            STAR_RAIL -> when (normalized) {
+                "角色", "character" -> 0
+                "光锥", "light cone", "lightcone" -> 1
+                else -> Int.MAX_VALUE
+            }
+
+            ZZZ -> when (normalized) {
+                "代理人", "agent", "agents", "character" -> 0
+                "音擎", "w-engine", "w-engines", "weapon" -> 1
+                "邦布", "bangboo" -> 2
+                else -> Int.MAX_VALUE
+            }
+        }
+    }
+
+    fun sortItemTypes(types: Iterable<String>): List<String> = types
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sortedWith(compareBy<String>({ itemTypeSortRank(it) }, { it }))
 
     companion object {
         val GENSHIN_UGC_BANNER_CODES: Set<String> = setOf(

@@ -19,8 +19,8 @@ android {
         applicationId = "com.hoyogacha.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 201
-        versionName = "2.0.1"
+        versionCode = 202
+        versionName = "2.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -55,6 +55,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".rc"
+        }
         release {
             isDebuggable = false
             isMinifyEnabled = true

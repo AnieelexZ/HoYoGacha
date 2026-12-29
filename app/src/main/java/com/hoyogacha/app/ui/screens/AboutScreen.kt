@@ -154,11 +154,11 @@ fun AboutScreen(
         item(key = "tools_card") {
             Card(modifier = Modifier.fillMaxWidth()) {
                 ArrowPreference(
-                    title = "更新角色、武器与邦布头像图库",
+                    title = "更新角色、武器、光锥、代理人、音擎与邦布图库",
                     summary = when {
                         uiState.isRefreshingIcons -> "正在从在线图库同步图标索引..."
-                        totalIndexedIcons > 0 -> "已本地缓存 $totalIndexedIcons 条角色/武器/邦布头像映射"
-                        else -> "点击拉取原神、星铁、绝区零最新头像索引"
+                        totalIndexedIcons > 0 -> "已本地缓存 $totalIndexedIcons 条角色/武器/光锥/代理人/音擎/邦布头像映射"
+                        else -> "点击拉取原神、星铁、绝区零最新角色/武器/光锥/代理人/音擎/邦布头像索引"
                     },
                     enabled = !uiState.isRefreshingIcons,
                     onClick = onRefreshIconCatalog

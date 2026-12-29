@@ -1,13 +1,18 @@
 package com.hoyogacha.app
 
+import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +36,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -42,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.hoyogacha.app.ui.MainViewModel
 import com.hoyogacha.app.ui.UiEvent
+import com.hoyogacha.app.ui.rememberUseFloatingNavigationBar
 import com.hoyogacha.app.ui.screens.AboutScreen
 import com.hoyogacha.app.ui.screens.OverviewScreen
 import com.hoyogacha.app.ui.screens.ProfileScreen
@@ -53,15 +61,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.NavigationBar
+import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
+import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurBlendMode
+import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
@@ -84,7 +100,7 @@ private enum class AppTab(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        applyEdgeToEdgeSystemBars()
 
         val app = application as HoYoGachaApplication
         setContent {
@@ -108,6 +124,47 @@ class MainActivity : ComponentActivity() {
                 HoYoGachaRoot(viewModel = viewModel)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyEdgeToEdgeSystemBars()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyEdgeToEdgeSystemBars(newConfig)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyEdgeToEdgeSystemBars()
+        }
+    }
+
+    private fun applyEdgeToEdgeSystemBars(config: Configuration = resources.configuration) {
+        val isDarkTheme =
+            (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val barStyle = if (isDarkTheme) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        }
+        enableEdgeToEdge(
+            statusBarStyle = barStyle,
+            navigationBarStyle = barStyle
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        val applyIconAppearance = {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = !isDarkTheme
+            controller.isAppearanceLightNavigationBars = !isDarkTheme
+        }
+        applyIconAppearance()
+        window.decorView.post { applyIconAppearance() }
     }
 }
 
@@ -258,6 +315,64 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
         state = pagerState,
         snapAnimationSpec = PagerNavigationSpringSpec
     )
+    val useFloatingNavigationBar = rememberUseFloatingNavigationBar()
+    val dockedBarBlurSupported = remember { isRuntimeShaderSupported() }
+
+    fun handleDockSelect(idx: Int) {
+        val now = SystemClock.elapsedRealtime()
+        if (idx != pagerState.targetPage) {
+            lastDockTapIndex = idx
+            lastDockTapTimeMs = now
+            animateDockTo(idx)
+        } else {
+            if (lastDockTapIndex == idx && (now - lastDockTapTimeMs) <= 450L) {
+                lastDockTapTimeMs = 0L
+                when (AppTab.entries[idx]) {
+                    AppTab.OVERVIEW -> {
+                        overviewScrollToTopTrigger += 1
+                        overviewScrollBehavior.state.heightOffset = 0f
+                        overviewScrollBehavior.state.contentOffset = 0f
+                    }
+
+                    AppTab.SYNC -> {
+                        coroutineScope.launch {
+                            if (syncListState.firstVisibleItemIndex > 12) {
+                                syncListState.scrollToItem(12)
+                            }
+                            syncListState.animateScrollToItem(0)
+                            syncScrollBehavior.state.heightOffset = 0f
+                            syncScrollBehavior.state.contentOffset = 0f
+                        }
+                    }
+
+                    AppTab.PROFILE -> {
+                        coroutineScope.launch {
+                            if (profileListState.firstVisibleItemIndex > 12) {
+                                profileListState.scrollToItem(12)
+                            }
+                            profileListState.animateScrollToItem(0)
+                            profileScrollBehavior.state.heightOffset = 0f
+                            profileScrollBehavior.state.contentOffset = 0f
+                        }
+                    }
+
+                    AppTab.ABOUT -> {
+                        coroutineScope.launch {
+                            if (aboutListState.firstVisibleItemIndex > 12) {
+                                aboutListState.scrollToItem(12)
+                            }
+                            aboutListState.animateScrollToItem(0)
+                            aboutScrollBehavior.state.heightOffset = 0f
+                            aboutScrollBehavior.state.contentOffset = 0f
+                        }
+                    }
+                }
+            } else {
+                lastDockTapIndex = idx
+                lastDockTapTimeMs = now
+            }
+        }
+    }
 
     HoYoGachaTheme {
         val backdrop = rememberLayerBackdrop(
@@ -278,71 +393,52 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                 SnackbarHost(state = snackbarHostState)
             },
             bottomBar = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    GlassNavigationBar(
-                        items = navItems,
-                        selectedIndex = pagerState.targetPage,
-                        onSelect = { idx ->
-                            val now = SystemClock.elapsedRealtime()
-                            if (idx != pagerState.targetPage) {
-                                lastDockTapIndex = idx
-                                lastDockTapTimeMs = now
-                                animateDockTo(idx)
-                            } else {
-                                if (lastDockTapIndex == idx && (now - lastDockTapTimeMs) <= 450L) {
-                                    lastDockTapTimeMs = 0L
-                                    when (AppTab.entries[idx]) {
-                                        AppTab.OVERVIEW -> {
-                                            overviewScrollToTopTrigger += 1
-                                            overviewScrollBehavior.state.heightOffset = 0f
-                                            overviewScrollBehavior.state.contentOffset = 0f
-                                        }
-
-                                        AppTab.SYNC -> {
-                                            coroutineScope.launch {
-                                                if (syncListState.firstVisibleItemIndex > 12) {
-                                                    syncListState.scrollToItem(12)
-                                                }
-                                                syncListState.animateScrollToItem(0)
-                                                syncScrollBehavior.state.heightOffset = 0f
-                                                syncScrollBehavior.state.contentOffset = 0f
-                                            }
-                                        }
-
-                                        AppTab.PROFILE -> {
-                                            coroutineScope.launch {
-                                                if (profileListState.firstVisibleItemIndex > 12) {
-                                                    profileListState.scrollToItem(12)
-                                                }
-                                                profileListState.animateScrollToItem(0)
-                                                profileScrollBehavior.state.heightOffset = 0f
-                                                profileScrollBehavior.state.contentOffset = 0f
-                                            }
-                                        }
-
-                                        AppTab.ABOUT -> {
-                                            coroutineScope.launch {
-                                                if (aboutListState.firstVisibleItemIndex > 12) {
-                                                    aboutListState.scrollToItem(12)
-                                                }
-                                                aboutListState.animateScrollToItem(0)
-                                                aboutScrollBehavior.state.heightOffset = 0f
-                                                aboutScrollBehavior.state.contentOffset = 0f
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    lastDockTapIndex = idx
-                                    lastDockTapTimeMs = now
-                                }
-                            }
-                        },
-                        backdrop = backdrop,
-                        modifier = Modifier.widthIn(max = 336.dp)
-                    )
+                if (useFloatingNavigationBar) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        GlassNavigationBar(
+                            items = navItems,
+                            selectedIndex = pagerState.targetPage,
+                            onSelect = ::handleDockSelect,
+                            backdrop = backdrop,
+                            modifier = Modifier.widthIn(max = 336.dp)
+                        )
+                    }
+                } else {
+                    val surfaceColor = MiuixTheme.colorScheme.surface
+                    NavigationBar(
+                        color = if (dockedBarBlurSupported) Color.Transparent else surfaceColor,
+                        showDivider = true,
+                        defaultWindowInsetsPadding = true,
+                        mode = NavigationBarDisplayMode.IconAndText,
+                        modifier = if (dockedBarBlurSupported) {
+                            Modifier.textureBlur(
+                                backdrop = backdrop,
+                                shape = RectangleShape,
+                                colors = BlurDefaults.blurColors(
+                                    blendColors = listOf(
+                                        BlendColorEntry(
+                                            color = surfaceColor.copy(alpha = 0.8f),
+                                            mode = BlurBlendMode.SrcOver
+                                        )
+                                    )
+                                )
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ) {
+                        AppTab.entries.forEachIndexed { idx, tab ->
+                            NavigationBarItem(
+                                selected = pagerState.targetPage == idx,
+                                onClick = { handleDockSelect(idx) },
+                                icon = tab.icon,
+                                label = tab.label
+                            )
+                        }
+                    }
                 }
             }
         ) { innerPadding ->
