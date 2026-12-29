@@ -46,16 +46,21 @@ import coil.request.ImageRequest
 import com.hoyogacha.app.data.local.BoundGameRole
 import com.hoyogacha.app.data.local.GachaAccountEntity
 import com.hoyogacha.app.data.local.SavedPassportSession
+import com.hoyogacha.app.model.CheckInKind
+import com.hoyogacha.app.model.CheckInRecordState
+import com.hoyogacha.app.model.CheckInStatus
 import com.hoyogacha.app.model.DailyNoteItemTone
 import com.hoyogacha.app.model.DailyNoteMetricRow
 import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.model.RoleDailyNote
 import com.hoyogacha.app.model.RoleDailyNoteState
+import com.hoyogacha.app.data.local.PassportRegion
 import com.hoyogacha.app.ui.MainUiState
 import com.hoyogacha.app.ui.components.AppIcons
 import com.hoyogacha.app.ui.components.HyperPillChip
 import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.theme.GachaColors
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -87,6 +92,16 @@ private data class PassportRoleEntry(
 ) {
     val noteKey: String
         get() = "${session.sessionKey}::${role.roleKey}"
+    val gameCheckInKey: String
+        get() = "game::${session.sessionKey}::${role.roleKey}"
+}
+
+private data class BbsForumEntry(
+    val session: SavedPassportSession,
+    val gameType: GameType
+) {
+    val checkInKey: String
+        get() = "bbs::${session.sessionKey}::${gameType.code}"
 }
 
 @Composable
@@ -97,6 +112,9 @@ fun ProfileScreen(
     listState: LazyListState = rememberLazyListState(),
     scrollBehavior: ScrollBehavior? = null,
     onNavigateToSync: () -> Unit,
+    onRunAllCheckIns: () -> Unit,
+    onRunGameBenefitSign: (SavedPassportSession, BoundGameRole) -> Unit,
+    onRunBbsForumSign: (SavedPassportSession, GameType) -> Unit,
     onRefreshAllDailyNotes: () -> Unit,
     onRefreshSingleDailyNote: (SavedPassportSession, BoundGameRole) -> Unit,
     onSwitchAccount: (GameType, String) -> Unit,
@@ -111,6 +129,23 @@ fun ProfileScreen(
     val roleEntries = remember(uiState.passportSessions) {
         uiState.passportSessions.flatMap { session ->
             session.boundRoles.map { role -> PassportRoleEntry(session, role) }
+        }
+    }
+    val bbsEntries = remember(uiState.passportSessions) {
+        uiState.passportSessions
+            .filter { it.region == PassportRegion.CN_MIYOUSHE && it.stoken.isNotBlank() }
+            .flatMap { session ->
+                GameType.entries
+                    .filter { game -> session.boundRoles.any { it.gameType == game } }
+                    .map { game -> BbsForumEntry(session, game) }
+            }
+    }
+    val allCheckInKeys = remember(roleEntries, bbsEntries) {
+        roleEntries.map { it.gameCheckInKey } + bbsEntries.map { it.checkInKey }
+    }
+    val allSignedToday = remember(allCheckInKeys, uiState.checkInStatesByKey) {
+        allCheckInKeys.isNotEmpty() && allCheckInKeys.all { key ->
+            uiState.checkInStatesByKey[key]?.status == CheckInStatus.SIGNED
         }
     }
     val distinctGames = remember(roleEntries) {
@@ -142,7 +177,45 @@ fun ProfileScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Section 1: Real-Time Notes (实时便笺)
+        // Section 1: Daily Check-in (游戏福利签到 + 米游社讨论区打卡)
+        if (roleEntries.isNotEmpty()) {
+            item(key = "daily_checkin_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SmallTitle(text = "每日签到")
+                    TextButton(
+                        text = when {
+                            uiState.isCheckingInAll -> "签到中..."
+                            allSignedToday -> "今日已签"
+                            else -> "一键签到"
+                        },
+                        enabled = !uiState.isCheckingInAll && !allSignedToday,
+                        onClick = onRunAllCheckIns,
+                        colors = if (allSignedToday) {
+                            ButtonDefaults.textButtonColors()
+                        } else {
+                            ButtonDefaults.textButtonColorsPrimary()
+                        }
+                    )
+                }
+            }
+
+            item(key = "daily_checkin_card") {
+                DailyCheckInCard(
+                    roleEntries = roleEntries,
+                    bbsEntries = bbsEntries,
+                    statesByKey = uiState.checkInStatesByKey,
+                    isCheckingInAll = uiState.isCheckingInAll,
+                    onSignGameBenefit = onRunGameBenefitSign,
+                    onSignBbsForum = onRunBbsForumSign
+                )
+            }
+        }
+
+        // Section 2: Real-Time Notes (实时便笺)
         item(key = "daily_notes_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -800,3 +873,184 @@ private fun AccountManageCard(
         }
     }
 }
+
+@Composable
+private fun DailyCheckInCard(
+    roleEntries: List<PassportRoleEntry>,
+    bbsEntries: List<BbsForumEntry>,
+    statesByKey: Map<String, CheckInRecordState>,
+    isCheckingInAll: Boolean,
+    onSignGameBenefit: (SavedPassportSession, BoundGameRole) -> Unit,
+    onSignBbsForum: (SavedPassportSession, GameType) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(16.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (isCheckingInAll) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            Text(
+                text = "游戏福利签到",
+                style = MiuixTheme.textStyles.footnote2,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            )
+
+            roleEntries.forEachIndexed { index, entry ->
+                val state = statesByKey[entry.gameCheckInKey]
+                val game = entry.role.gameType
+                val roleTitle = entry.role.nickname.ifBlank { "UID ${entry.role.gameUid}" }
+                val subtitle = buildString {
+                    val regionLabel = entry.role.regionName.ifBlank { entry.session.region.badgeLabel }
+                    when {
+                        state?.isRunning == true -> append("正在签到...")
+                        state?.status == CheckInStatus.SIGNED -> {
+                            if (state.totalSignDays > 0) append("本月已签 ${state.totalSignDays} 天")
+                            if (state.todayAwardText.isNotBlank()) {
+                                if (isNotEmpty()) append(" · ")
+                                append(state.todayAwardText)
+                            }
+                            if (isEmpty()) append("今日已签到")
+                        }
+                        state != null && state.message.isNotBlank() -> append(state.message)
+                        state?.status == CheckInStatus.NOT_SIGNED -> {
+                            append(regionLabel)
+                            if (state.todayAwardText.isNotBlank()) {
+                                append(" · 今日: ")
+                                append(state.todayAwardText)
+                            } else {
+                                append(" · 待签到")
+                            }
+                        }
+                        else -> {
+                            append(regionLabel)
+                            append(" · UID ")
+                            append(entry.role.gameUid)
+                        }
+                    }
+                }
+                CheckInRowItem(
+                    badgeText = game.shortName,
+                    badgeColor = GachaColors.gameAccent(game),
+                    title = roleTitle,
+                    subtitle = subtitle,
+                    state = state,
+                    signedBadgeText = "已签到",
+                    actionText = if (state?.status == CheckInStatus.NEED_VERIFY) "验证" else "签到",
+                    disableAction = isCheckingInAll,
+                    onAction = { onSignGameBenefit(entry.session, entry.role) }
+                )
+                if (index < roleEntries.lastIndex) {
+                    HorizontalDivider()
+                }
+            }
+
+            if (bbsEntries.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "米游社社区打卡（仅打卡领米游币）",
+                    style = MiuixTheme.textStyles.footnote2,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+
+                bbsEntries.forEachIndexed { index, entry ->
+                    val state = statesByKey[entry.checkInKey]
+                    val game = entry.gameType
+                    val subtitle = when {
+                        state?.isRunning == true -> "正在打卡..."
+                        state?.status == CheckInStatus.SIGNED -> state.todayAwardText.ifBlank { "今日已打卡" }
+                        !state?.message.isNullOrBlank() -> state.message
+                        else -> entry.session.displayTitle
+                    }
+                    CheckInRowItem(
+                        badgeText = game.shortName,
+                        badgeColor = GachaColors.gameAccent(game),
+                        title = "${game.shortName}讨论区",
+                        subtitle = subtitle,
+                        state = state,
+                        signedBadgeText = "已打卡",
+                        actionText = if (state?.status == CheckInStatus.NEED_VERIFY) "验证" else "打卡",
+                        disableAction = isCheckingInAll,
+                        onAction = { onSignBbsForum(entry.session, entry.gameType) }
+                    )
+                    if (index < bbsEntries.lastIndex) {
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckInRowItem(
+    badgeText: String,
+    badgeColor: Color,
+    title: String,
+    subtitle: String,
+    state: CheckInRecordState?,
+    signedBadgeText: String,
+    actionText: String,
+    disableAction: Boolean,
+    onAction: () -> Unit
+) {
+    val isSigned = state?.status == CheckInStatus.SIGNED
+    val isRunning = state?.isRunning == true
+    val isError = state?.status == CheckInStatus.ERROR || state?.status == CheckInStatus.NEED_VERIFY
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MiniBadge(text = badgeText, color = badgeColor)
+                Text(
+                    text = title,
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = subtitle,
+                style = MiuixTheme.textStyles.footnote2,
+                color = if (isError) GachaColors.NormalAmber else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (isSigned) {
+            MiniBadge(text = signedBadgeText, color = GachaColors.LuckyGreen)
+        } else {
+            TextButton(
+                text = if (isRunning) "处理中" else actionText,
+                enabled = !isRunning && !disableAction,
+                onClick = onAction,
+                colors = ButtonDefaults.textButtonColorsPrimary()
+            )
+        }
+    }
+}
+

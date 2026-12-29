@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hoyogacha.app.BuildConfig
+import com.hoyogacha.app.data.remote.AppUpdateState
 import com.hoyogacha.app.domain.UigfExportVersion
 import com.hoyogacha.app.ui.MainUiState
 import top.yukonga.miuix.kmp.basic.Card
@@ -42,6 +44,7 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import java.util.Locale
 
 @Composable
 fun AboutScreen(
@@ -56,6 +59,9 @@ fun AboutScreen(
     onRequestExportAllJson: () -> Unit,
     onRefreshIconCatalog: () -> Unit,
     onLoadDemoData: () -> Unit,
+    onCheckForUpdate: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
+    onDismissUpdateDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
@@ -66,6 +72,8 @@ fun AboutScreen(
             uiState.iconCatalog.hsrByName.size +
             uiState.iconCatalog.zzzById.size
     }
+
+    val updateState = uiState.appUpdateState
 
     LazyColumn(
         state = listState,
@@ -163,10 +171,113 @@ fun AboutScreen(
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
+                    title = "检查正式版更新",
+                    summary = when (updateState) {
+                        AppUpdateState.Idle -> "当前版本 v${BuildConfig.VERSION_NAME} · 点击连接 GitHub 检查"
+                        AppUpdateState.Checking -> "正在检查 GitHub 最新正式版..."
+                        is AppUpdateState.UpToDate -> "当前已是最新正式版 (${updateState.latestTag})"
+                        is AppUpdateState.UpdateAvailable -> "发现新正式版 ${updateState.info.tagName} · 点击查看并下载"
+                        is AppUpdateState.Error -> "${updateState.message} · 点击重试"
+                    },
+                    enabled = updateState !is AppUpdateState.Checking,
+                    onClick = {
+                        if (updateState is AppUpdateState.UpdateAvailable) {
+                            onOpenUpdateDialog()
+                        } else {
+                            onCheckForUpdate()
+                        }
+                    }
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ArrowPreference(
                     title = "关于米游抽卡记录",
                     summary = "版本 v${BuildConfig.VERSION_NAME} · GPL-3.0 开源 · 纯本地存储",
                     onClick = { showAboutDialog = true }
                 )
+            }
+        }
+    }
+
+    // Dialog: Update available (zero extra permissions — opens system browser)
+    val availableUpdate = (updateState as? AppUpdateState.UpdateAvailable)?.info
+    GlassDialog(
+        show = uiState.showUpdateDialog && availableUpdate != null,
+        backdrop = backdrop,
+        title = availableUpdate?.let { "发现新正式版 ${it.tagName}" } ?: "发现新版本",
+        summary = availableUpdate?.let { info ->
+            buildString {
+                append("v${BuildConfig.VERSION_NAME} → ${info.tagName}")
+                if (info.publishedDate.isNotBlank()) {
+                    append(" · ")
+                    append(info.publishedDate)
+                }
+                if (info.apkSizeBytes > 0L) {
+                    val mib = info.apkSizeBytes.toDouble() / (1024.0 * 1024.0)
+                    append(String.format(Locale.US, " · %.2f MiB", mib))
+                }
+            }
+        },
+        onDismissRequest = onDismissUpdateDialog
+    ) {
+        if (availableUpdate != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = availableUpdate.releaseNotes.ifBlank { "前往 GitHub 发布页查看详细更新说明。" },
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    if (availableUpdate.apkSha256.isNotBlank()) {
+                        Text(
+                            text = "SHA-256: ${availableUpdate.apkSha256.take(16)}…（固定正式签名，可直接覆盖安装并保留数据）",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                    } else {
+                        Text(
+                            text = "固定正式签名，可直接覆盖安装并保留本地数据。",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                    }
+                }
+                GlassDialogButton(
+                    onClick = {
+                        uriHandler.openUri(availableUpdate.apkDownloadUrl.ifBlank { availableUpdate.releaseUrl })
+                        onDismissUpdateDialog()
+                    },
+                    role = GlassDialogButtonRole.Primary,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("浏览器下载安装包")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GlassDialogButton(
+                        onClick = {
+                            uriHandler.openUri(availableUpdate.releaseUrl)
+                            onDismissUpdateDialog()
+                        },
+                        role = GlassDialogButtonRole.Normal,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("GitHub 发布页")
+                    }
+                    GlassDialogButton(
+                        onClick = onDismissUpdateDialog,
+                        role = GlassDialogButtonRole.Normal,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("暂不更新")
+                    }
+                }
             }
         }
     }

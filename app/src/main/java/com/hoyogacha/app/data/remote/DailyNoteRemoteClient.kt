@@ -104,7 +104,7 @@ class DailyNoteRemoteClient(
         )
     }
 
-    private fun addAndroidDeviceHeaders(reqBuilder: Request.Builder) {
+    internal fun addAndroidDeviceHeaders(reqBuilder: Request.Builder) {
         val meta = resolveDeviceMeta()
         val rawName = if (meta.model.startsWith(meta.manufacturer, ignoreCase = false)) {
             meta.model
@@ -390,7 +390,7 @@ class DailyNoteRemoteClient(
         }
     }
 
-    private fun getCachedDeviceFpOrEmpty(region: PassportRegion, deviceId: String): String {
+    internal fun getCachedDeviceFpOrEmpty(region: PassportRegion, deviceId: String): String {
         val now = System.currentTimeMillis()
         val cached = deviceFpCache[region]
         if (cached != null && cached.fp.isNotBlank() && (now - cached.fetchedAtMillis) < DEVICE_FP_TTL_MILLIS) {

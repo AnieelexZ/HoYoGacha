@@ -807,6 +807,9 @@ class PassportRemoteClient(
         internal const val CN_X6_SALT = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
         internal const val OS_WEB_SALT2 = "h4c1d6ywfq5bsbnbhm1bzq7bxzzv6srt"
         private const val CN_PASSPORT_SALT = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS"
+        // Referenced from seriaati/genshin.py (MIT) and Ljzd-PRO/nonebot-plugin-mystool (MIT)
+        internal const val CN_SIGNIN_SALT = "LyD1rXqMv2GJhnwdvCBjFOKGiKuLY3aO"
+        internal const val CN_BBS_VERIFY_SALT = "b0EofkfMKq2saWV9fwux18J5vzcFTlex"
 
         internal const val CN_UA =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 miHoYoBBS/$CN_ROLE_APP_VERSION"

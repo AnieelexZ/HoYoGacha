@@ -6,9 +6,12 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.hoyogacha.app.data.local.AppDatabase
+import com.hoyogacha.app.data.local.CheckInCacheStore
 import com.hoyogacha.app.data.local.DailyNoteCacheStore
 import com.hoyogacha.app.data.local.PassportSessionStore
 import com.hoyogacha.app.data.local.UserPreferencesStore
+import com.hoyogacha.app.data.remote.AppUpdateChecker
+import com.hoyogacha.app.data.remote.CheckInRemoteClient
 import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
 import com.hoyogacha.app.data.remote.ItemIconRepository
 import com.hoyogacha.app.data.remote.PassportRemoteClient
@@ -28,9 +31,17 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
 
     val dailyNoteCacheStore: DailyNoteCacheStore by lazy { DailyNoteCacheStore(this) }
 
+    val checkInCacheStore: CheckInCacheStore by lazy { CheckInCacheStore(this) }
+
     val passportRemoteClient: PassportRemoteClient by lazy { PassportRemoteClient() }
 
     val dailyNoteRemoteClient: DailyNoteRemoteClient by lazy { DailyNoteRemoteClient(passportRemoteClient) }
+
+    val checkInRemoteClient: CheckInRemoteClient by lazy {
+        CheckInRemoteClient(passportRemoteClient, dailyNoteRemoteClient)
+    }
+
+    val appUpdateChecker: AppUpdateChecker by lazy { AppUpdateChecker() }
 
     override fun onCreate() {
         super.onCreate()

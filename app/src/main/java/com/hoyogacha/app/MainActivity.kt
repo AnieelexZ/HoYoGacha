@@ -17,6 +17,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import com.hoyogacha.app.ui.components.AppIcons
+import com.hoyogacha.app.ui.components.GeetestVerifyWebViewDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -98,7 +99,10 @@ class MainActivity : ComponentActivity() {
                         passportSessionStore = app.passportSessionStore,
                         passportRemoteClient = app.passportRemoteClient,
                         dailyNoteRemoteClient = app.dailyNoteRemoteClient,
-                        dailyNoteCacheStore = app.dailyNoteCacheStore
+                        dailyNoteCacheStore = app.dailyNoteCacheStore,
+                        checkInCacheStore = app.checkInCacheStore,
+                        checkInRemoteClient = app.checkInRemoteClient,
+                        appUpdateChecker = app.appUpdateChecker
                     )
                 )
                 HoYoGachaRoot(viewModel = viewModel)
@@ -152,6 +156,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
             AppTab.PROFILE -> {
                 viewModel.ensurePassportSessionsLoaded()
                 viewModel.loadDailyNotesIfNeeded()
+                viewModel.loadTodayCheckInStatusIfNeeded()
             }
             else -> Unit
         }
@@ -400,6 +405,9 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                         listState = profileListState,
                         scrollBehavior = profileScrollBehavior,
                         onNavigateToSync = { animateDockTo(AppTab.SYNC.ordinal) },
+                        onRunAllCheckIns = viewModel::runAllCheckIns,
+                        onRunGameBenefitSign = viewModel::runSingleGameBenefitSign,
+                        onRunBbsForumSign = viewModel::runSingleBbsForumSign,
                         onRefreshAllDailyNotes = viewModel::refreshAllDailyNotes,
                         onRefreshSingleDailyNote = viewModel::refreshSingleDailyNote,
                         onSwitchAccount = { game, uid ->
@@ -434,10 +442,19 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             exportLauncher.launch("uigf_${ver}_all_games_$stamp.json")
                         },
                         onRefreshIconCatalog = viewModel::refreshIconCatalog,
-                        onLoadDemoData = viewModel::loadDemoData
+                        onLoadDemoData = viewModel::loadDemoData,
+                        onCheckForUpdate = viewModel::checkForFormalUpdate,
+                        onOpenUpdateDialog = viewModel::openUpdateDialog,
+                        onDismissUpdateDialog = viewModel::dismissUpdateDialog
                     )
                 }
             }
+
+            GeetestVerifyWebViewDialog(
+                challenge = uiState.pendingGeetestChallenge,
+                onProofReady = viewModel::submitGeetestProof,
+                onDismiss = viewModel::cancelGeetestChallenge
+            )
         }
     }
 }
