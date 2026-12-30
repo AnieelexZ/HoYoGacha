@@ -745,21 +745,24 @@ private fun RecordsFilterCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val supplementSuffix = if (slice.overviewStats.hasOfficialHistorySupplement) {
-                    " · 含开服 S 级历史"
+                val summaryText = if (slice.overviewStats.hasOfficialHistorySupplement) {
+                    "筛选 ${slice.filteredRecords.size}/${slice.visibleRecordsTotalCount} 条（隐藏${game.lowRankLabel}·含开服S级）"
                 } else {
-                    ""
+                    "筛选 ${slice.filteredRecords.size}/${slice.visibleRecordsTotalCount} 条（已隐藏${game.lowRankLabel}）"
                 }
                 Text(
-                    text = "筛选结果 ${slice.filteredRecords.size} / ${slice.visibleRecordsTotalCount} 条（已隐藏 ${game.lowRankLabel}$supplementSuffix）",
+                    text = summaryText,
                     style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val hasFilter = filter.bannerCode != null ||
@@ -772,6 +775,8 @@ private fun RecordsFilterCard(
                             style = MiuixTheme.textStyles.footnote1,
                             fontWeight = FontWeight.SemiBold,
                             color = MiuixTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable(onClick = onResetFilters)
@@ -796,7 +801,9 @@ private fun RecordsFilterCard(
                             text = if (filter.newestFirst) "最新优先" else "最早优先",
                             style = MiuixTheme.textStyles.footnote1,
                             fontWeight = FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.primary
+                            color = MiuixTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -1069,24 +1076,29 @@ private fun BannerAnalysisCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val pitySummaryText = if (!banner.hasDetailedRecords && banner.hasOfficialHistorySupplement) {
-                "已垫 ${banner.currentPity}/${banner.maxPity} 抽 · 仅官方开服统计"
+                "已垫 ${banner.currentPity}/${banner.maxPity} 抽 · 官方开服统计"
             } else {
                 "已垫 ${banner.currentPity}/${banner.maxPity} 抽 · ${game.midRankLabel}垫 ${banner.currentMidRankPity}/10"
             }
             Text(
                 text = pitySummaryText,
                 style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = "距硬保底 ${banner.maxPity - banner.currentPity} 抽",
                 style = MiuixTheme.textStyles.footnote1,
                 fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onSurface
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false
             )
         }
 
