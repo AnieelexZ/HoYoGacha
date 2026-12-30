@@ -2,6 +2,20 @@
 
 本项目所有重要变更均记录于此文件。
 
+## [v2.1.0] - 2026-12-30
+
+`versionCode = 210` · 正式签名 Release 构建（最低支持 Android 8.0 / API 26）
+
+### 零成本多线路正式版检查更新
+- **彻底告别 GitHub API 限流与单点超时**：停用受 60 次/小时/IP 限制的 `api.github.com`，改为 CI 发版自动生成静态元数据 `latest.json` 并同步分发，客户端按 **Gitee 国内主源 → Fastly jsDelivr → 标准 jsDelivr → GitHub Pages → GitHub `/releases/latest` 302 跳转** 5 路短超时自动回退，大幅提升国内直连稳定性与响应速度。
+- **缓存防抖与安全护栏**：新增 5 分钟内存结果缓存（失败不缓存，重试立即发起请求）、`versionCode` + SemVer 双重版本判定与 256 KB 响应体上限；无论元数据来自哪条线路，均强制校验 `releaseUrl` 与 `apkDownloadUrl` 必须属于官方 GitHub 仓库域名，严防镜像劫持。
+- **发版工作流全自动同步**：更新 `release.yml` 并新增 `sync-update-metadata.yml`，正式版发布时自动推送 `gh-pages` 分支、刷新 jsDelivr 缓存并容错同步至 Gitee 元数据小仓库。
+
+### 升级说明
+- 安装包：`app-release-v2.1.0.apk`（`versionCode = 210`，固定正式签名），支持 `v2.0.3` 及更早 CI 正式版直接覆盖安装并保留全部本地数据。
+
+---
+
 ## [v2.0.3] - 2026-12-30
 
 `versionCode = 203` · 正式签名 Release 构建（最低支持 Android 8.0 / API 26）
