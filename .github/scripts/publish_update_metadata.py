@@ -76,6 +76,20 @@ def parse_version_code_from_notes(notes: str) -> int:
     return int(match.group(1)) if match else 0
 
 
+def parse_version_code_from_changelog(tag: str, changelog_path: Path = Path("CHANGELOG.md")) -> int:
+    if not changelog_path.is_file():
+        return 0
+    text = changelog_path.read_text(encoding="utf-8", errors="ignore")
+    pattern = re.compile(
+        rf"^##\s*\[?{re.escape(tag)}\]?.*?\n(.*?)(?=^##\s+|\Z)",
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    match = pattern.search(text)
+    if not match:
+        return 0
+    return parse_version_code_from_notes(match.group(1))
+
+
 def fetch_release_json(target_tag: str) -> dict[str, Any]:
     if target_tag:
         endpoint = f"repos/{REPO_SLUG}/releases/tags/{target_tag}"
@@ -126,6 +140,8 @@ def build_manifest(release: dict[str, Any]) -> dict[str, Any]:
     version_code = int(version_code_env) if version_code_env.isdigit() else 0
     if version_code <= 0:
         version_code = parse_version_code_from_notes(release_notes)
+    if version_code <= 0:
+        version_code = parse_version_code_from_changelog(tag_name)
     if version_code <= 0:
         gradle_path = Path("app/build.gradle.kts")
         if parse_version_name_from_gradle(gradle_path) == version_name:

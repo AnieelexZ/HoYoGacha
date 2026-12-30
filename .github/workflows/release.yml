@@ -28,6 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -169,32 +170,17 @@ jobs:
           fi
 
           NOTES_FILE="$(mktemp)"
-          if [ -n "${INPUT_NOTES:-}" ]; then
-            printf '%s\n' "${INPUT_NOTES}" > "${NOTES_FILE}"
-          elif [ "$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null || true)" = "tag" ]; then
-            git tag -l --format='%(contents)' "${TAG}" > "${NOTES_FILE}"
-          fi
+          python3 .github/scripts/extract_release_notes.py > "${NOTES_FILE}"
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${APK_PATH}" --clobber
-            if [ -s "${NOTES_FILE}" ]; then
-              gh release edit "${TAG}" --title "${TITLE}" --notes-file "${NOTES_FILE}"
-            fi
+            gh release edit "${TAG}" --title "${TITLE}" --notes-file "${NOTES_FILE}"
           else
-            if [ -s "${NOTES_FILE}" ]; then
-              gh release create "${TAG}" "${APK_PATH}" \
-                --target "${GITHUB_SHA}" \
-                --title "${TITLE}" \
-                --notes-file "${NOTES_FILE}" \
-                "${PRERELEASE_FLAG[@]}"
-            else
-              gh release create "${TAG}" "${APK_PATH}" \
-                --target "${GITHUB_SHA}" \
-                --title "${TITLE}" \
-                --generate-notes \
-                --notes "$(printf '### 安装包\n- `%s`（`versionCode = %s`，最低支持 Android 8.0 / API 26，固定正式签名，支持后续版本直接覆盖升级）\n' "${APK_NAME}" "${VERSION_CODE}")" \
-                "${PRERELEASE_FLAG[@]}"
-            fi
+            gh release create "${TAG}" "${APK_PATH}" \
+              --target "${GITHUB_SHA}" \
+              --title "${TITLE}" \
+              --notes-file "${NOTES_FILE}" \
+              "${PRERELEASE_FLAG[@]}"
           fi
 
       - name: Publish formal update metadata (gh-pages + Gitee mirror)
