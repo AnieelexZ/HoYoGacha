@@ -7,9 +7,7 @@
 原神（含千星奇域） · 崩坏：星穹铁道 · 绝区零 ｜ MIUIX ｜ UIGF v4.2
 
 <p>
-  <a href="https://github.com/AnieelexZ/HoYoGacha/releases/latest">
-    <img src="https://img.shields.io/github/v/release/AnieelexZ/HoYoGacha?style=flat-square&label=Release&color=0D84FF" alt="Latest Release" />
-  </a>
+  <a href="https://github.com/AnieelexZ/HoYoGacha/releases/latest"><img src="https://img.shields.io/github/v/release/AnieelexZ/HoYoGacha?style=flat-square&label=Release&color=0D84FF" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0" />
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.5.0" />
