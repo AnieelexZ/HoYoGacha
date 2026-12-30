@@ -173,8 +173,8 @@ fun AboutScreen(
                 ArrowPreference(
                     title = "检查正式版更新",
                     summary = when (updateState) {
-                        AppUpdateState.Idle -> "当前版本 v${BuildConfig.VERSION_NAME} · 点击连接 GitHub 检查"
-                        AppUpdateState.Checking -> "正在检查 GitHub 最新正式版..."
+                        AppUpdateState.Idle -> "当前版本 v${BuildConfig.VERSION_NAME} · 点击检查最新正式版"
+                        AppUpdateState.Checking -> "正在多线路检查最新正式版..."
                         is AppUpdateState.UpToDate -> "当前已是最新正式版 (${updateState.latestTag})"
                         is AppUpdateState.UpdateAvailable -> "发现新正式版 ${updateState.info.tagName} · 点击查看并下载"
                         is AppUpdateState.Error -> "${updateState.message} · 点击重试"

@@ -1171,7 +1171,12 @@ class MainViewModel(
         if (appUpdateStateFlow.value is AppUpdateState.Checking) return
         appUpdateStateFlow.value = AppUpdateState.Checking
         viewModelScope.launch(Dispatchers.IO) {
-            when (val result = appUpdateChecker.checkLatestFormalRelease(BuildConfig.VERSION_NAME)) {
+            when (
+                val result = appUpdateChecker.checkLatestFormalRelease(
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    currentVersionCode = BuildConfig.VERSION_CODE
+                )
+            ) {
                 is AppUpdateState.UpdateAvailable -> {
                     appUpdateStateFlow.value = result
                     showUpdateDialogFlow.value = true

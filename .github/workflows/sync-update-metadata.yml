@@ -1,0 +1,29 @@
+name: Sync Update Metadata
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional formal release tag to sync (leave empty for latest formal release)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  sync-metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Publish formal update metadata (gh-pages + Gitee mirror)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_OWNER: 'AnieelexZ'
+          GITEE_REPO: 'hoyogacha-update'
+          TARGET_TAG: ${{ inputs.tag }}
+        run: python3 .github/scripts/publish_update_metadata.py

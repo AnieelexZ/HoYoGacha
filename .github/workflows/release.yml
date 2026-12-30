@@ -197,6 +197,19 @@ jobs:
             fi
           fi
 
+      - name: Publish formal update metadata (gh-pages + Gitee mirror)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_OWNER: 'AnieelexZ'
+          GITEE_REPO: 'hoyogacha-update'
+          TARGET_TAG: ${{ steps.meta.outputs.tag }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          APK_PATH: ${{ steps.meta.outputs.apk_path }}
+        run: python3 .github/scripts/publish_update_metadata.py
+
       - name: Clean up temporary release keystore
         if: always()
         shell: bash
