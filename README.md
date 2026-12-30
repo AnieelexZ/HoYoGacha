@@ -4,7 +4,7 @@
 
 **原生 Android 抽卡记录管理、实时便笺与福利签到工具**
 
-原神（含千星奇域） · 崩坏：星穹铁道 · 绝区零 ｜ 澎湃OS 液态玻璃（MIUIX） ｜ 纯本地离线 · UIGF v4.2
+原神（含千星奇域） · 崩坏：星穹铁道 · 绝区零 ｜ MIUIX ｜ UIGF v4.2
 
 <p>
   <a href="https://github.com/AnieelexZ/HoYoGacha/releases/latest">
@@ -28,9 +28,6 @@
   <a href="#隐私安全与开源协议">隐私与协议</a> ·
   <a href="CHANGELOG.md">更新日志</a>
 </p>
-
-<sub>原名「米游抽卡记录」 · 仓库名保持 <code>HoYoGacha</code> · 包名与签名不变，支持旧版无缝覆盖升级</sub>
-
 </div>
 
 ---
@@ -40,8 +37,8 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>澎湃OS 液态玻璃 UI 与丝滑交互</strong><br />
-      基于 <a href="https://github.com/compose-miuix-ui/miuix"><code>compose-miuix-ui/miuix</code></a>（<code>0.9.5-rc06</code>，零 Material 3），提供可折叠大标题 <code>GlassTopAppBar</code>、底部 4 Tab 液态玻璃 Dock（滑动切页 + 双击回顶）、原生弹簧侧滑动画（<code>PagerNavigationSpringSpec</code>）与冷启动自动记忆上次游戏/账号。
+      <strong> MIUIX 柔光玻璃 UI 与丝滑交互</strong><br />
+      基于 <a href="https://github.com/compose-miuix-ui/miuix"><code>compose-miuix-ui/miuix</code></a>（<code>0.9.5-rc06</code>），提供可折叠大标题 <code>GlassTopAppBar</code>、底部 4 Tab 柔光玻璃 Dock（滑动切页 + 双击回顶）、原生弹簧侧滑动画（<code>PagerNavigationSpringSpec</code>）与冷启动自动记忆上次游戏/账号。
     </td>
     <td width="50%" valign="top">
       <strong>多维抽卡分析与明细检索</strong><br />
@@ -51,11 +48,11 @@
   <tr>
     <td width="50%" valign="top">
       <strong>三游实时便笺与每日福利签到</strong><br />
-      「我的」页支持国服三游实时便笺（游戏内体力图标、防 1034/10035 小组件回退、30 分钟本地缓存冷却）与每日游戏福利签到（刷新自动签到、按北京时间自然日缓存、触发风控时支持用户手动 Geetest 验证）。
+      「我的」页支持国服三游实时便笺与每日游戏福利签到。
     </td>
     <td width="50%" valign="top">
-      <strong>极致轻量与纯本地离线安全</strong><br />
-      内联 17 个矢量图标、单份高压缩 WebP 自适应图标与 R8 全量压缩，单 DEX 正式包约 <strong>2.1 MiB</strong>（Coil 缓存封顶 24 MB）；Room 纯本地存储、Keystore <code>AES-256-GCM</code> 加密凭证（fail-closed）、不落盘 <code>authkey</code>、禁用系统备份，「关于」页支持手动检查 GitHub 正式版更新。
+      <strong>极致轻量与本地离线安全</strong><br />
+      内联 17 个矢量图标、单份高压缩 WebP 自适应图标与 R8 全量压缩，单 DEX 正式包约 <strong>2.1 MiB</strong>（Coil 缓存封顶 24 MB）；Room 本地存储、Keystore <code>AES-256-GCM</code> 加密凭证（fail-closed）、不落盘 <code>authkey</code>、禁用系统备份，「关于」页支持手动检查 GitHub 正式版更新。
     </td>
   </tr>
 </table>
@@ -88,14 +85,7 @@
   ```text
   SHA-256: 55cc8b6abe41aa368ff7ceb8d4c39505d6817ab810bdd8abffc673048b930cb6
   ```
-
-<details>
-<summary>从极早期临时调试签名版本迁移</summary>
-
-请先在旧版 App 中导出 UIGF JSON 备份，卸载旧版一次后安装最新正式版，再前往「关于 → 导入 UIGF / SRGF JSON 文件」恢复数据。
-
-</details>
-
+  
 ## 开发与构建
 
 | 类别 | 选型 |
@@ -120,7 +110,7 @@ app/src/main/java/com/hoyogacha/app/
 └── ui/
     ├── components/  # 图表、头像、二维码、内联图标 AppIcons 与加固后的云游戏与 Geetest 安全验证 WebView 弹窗
     ├── screens/     # 概览（Overview）、同步（Sync）、我的（Profile）、关于（About）
-    └── theme/       # 澎湃OS 配色与主题配置
+    └── theme/       # MIUIX配色与主题配置
 ```
 
 </details>
