@@ -125,7 +125,12 @@ fun AboutScreen(
                 ArrowPreference(
                     title = "导出当前账号为 UIGF ${uiState.uigfExportVersion.versionString}",
                     summary = uiState.selectedAccount?.let {
-                        "${uiState.selectedGame.displayName} · ${it.displayTitle}"
+                        val extra = if (uiState.overviewStats.hasOfficialHistorySupplement) {
+                            " · 仅导出 ${uiState.overviewStats.detailedRecordsCount} 条详细记录"
+                        } else {
+                            ""
+                        }
+                        "${uiState.selectedGame.displayName} · ${it.displayTitle}$extra"
                     } ?: "当前游戏暂无已选账号",
                     enabled = uiState.selectedAccount != null,
                     onClick = onRequestExportCurrentJson
@@ -133,7 +138,7 @@ fun AboutScreen(
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
                     title = "导出全部账号为 UIGF ${uiState.uigfExportVersion.versionString}",
-                    summary = "共 ${uiState.allAccounts.size} 个本地账号打包至单个 JSON",
+                    summary = "共 ${uiState.allAccounts.size} 个本地账号，仅导出符合 UIGF 规范的详细记录",
                     enabled = uiState.allAccounts.isNotEmpty(),
                     onClick = onRequestExportAllJson
                 )

@@ -437,8 +437,19 @@ fun OverviewScreen(
                                     game = game,
                                     highCount = stats.totalHighRank,
                                     midCount = stats.totalMidRank,
-                                    lowCount = stats.totalLowRank
+                                    lowCount = stats.totalLowRank,
+                                    unknownNonHighCount = stats.totalUnknownNonHigh
                                 )
+                                if (stats.hasOfficialHistorySupplement) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    HorizontalDivider()
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = "已融合米游社开服 S 级统计（含 ${stats.detailedRecordsCount} 抽本地详细记录）；UIGF 导出仅包含本地详细记录。",
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
                             }
                         }
                     }
@@ -737,8 +748,13 @@ private fun RecordsFilterCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val supplementSuffix = if (slice.overviewStats.hasOfficialHistorySupplement) {
+                    " · 含开服 S 级历史"
+                } else {
+                    ""
+                }
                 Text(
-                    text = "筛选结果 ${slice.filteredRecords.size} / ${slice.visibleRecordsTotalCount} 条（已隐藏 ${game.lowRankLabel}）",
+                    text = "筛选结果 ${slice.filteredRecords.size} / ${slice.visibleRecordsTotalCount} 条（已隐藏 ${game.lowRankLabel}$supplementSuffix）",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
@@ -831,11 +847,15 @@ private fun RecordRowCard(
                         fontWeight = if (isHigh) FontWeight.Bold else FontWeight.Medium,
                         color = if (isHigh) GachaColors.HighRankGold else MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     MiniBadge(text = game.rarityLabel(rec.rankType), color = accentColor)
                     if (rec.itemType.isNotBlank()) {
                         MiniBadge(text = rec.itemType, color = Color(0xFF7B8190))
+                    }
+                    if (item.isOfficialHistoryOnly) {
+                        MiniBadge(text = "官方历史", color = GachaColors.HistoryNeutralGray)
                     }
                 }
                 Spacer(modifier = Modifier.height(3.dp))
@@ -1052,8 +1072,13 @@ private fun BannerAnalysisCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val pitySummaryText = if (!banner.hasDetailedRecords && banner.hasOfficialHistorySupplement) {
+                "已垫 ${banner.currentPity}/${banner.maxPity} 抽 · 仅官方开服统计"
+            } else {
+                "已垫 ${banner.currentPity}/${banner.maxPity} 抽 · ${game.midRankLabel}垫 ${banner.currentMidRankPity}/10"
+            }
             Text(
-                text = "已垫 ${banner.currentPity}/${banner.maxPity} 抽 · ${game.midRankLabel}垫 ${banner.currentMidRankPity}/10",
+                text = pitySummaryText,
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
@@ -1090,7 +1115,11 @@ private fun BannerAnalysisCard(
                 }
             )
             StatItem(
-                label = "${game.midRankLabel}数量",
+                label = if (banner.hasOfficialHistorySupplement) {
+                    "${game.midRankLabel}数量(明细)"
+                } else {
+                    "${game.midRankLabel}数量"
+                },
                 value = "${banner.midRankCount}"
             )
             if (banner.tracksFiftyFifty) {

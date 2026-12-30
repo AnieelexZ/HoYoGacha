@@ -43,7 +43,9 @@ data class HighRankPull(
     val itemType: String,
     val isOffBanner: Boolean,
     val isGuaranteed: Boolean,
-    val iconUrl: String? = null
+    val iconUrl: String? = null,
+    val isOfficialHistoryOnly: Boolean = false,
+    val officialIconUrl: String? = null
 )
 
 @Immutable
@@ -63,7 +65,10 @@ data class BannerStats(
     val fiftyFiftyWins: Int,
     val fiftyFiftyLosses: Int,
     val nextIsGuaranteed: Boolean,
-    val highRankHistory: List<HighRankPull>
+    val highRankHistory: List<HighRankPull>,
+    val unknownNonHighCount: Int = 0,
+    val hasOfficialHistorySupplement: Boolean = false,
+    val hasDetailedRecords: Boolean = true
 ) {
     val fiftyFiftyTotal: Int
         get() = fiftyFiftyWins + fiftyFiftyLosses
@@ -82,7 +87,10 @@ data class AccountOverviewStats(
     val overallFiftyFiftyWinRate: Float?,
     val fiftyFiftyWins: Int,
     val fiftyFiftyLosses: Int,
-    val bannerStats: List<BannerStats>
+    val bannerStats: List<BannerStats>,
+    val totalUnknownNonHigh: Int = 0,
+    val hasOfficialHistorySupplement: Boolean = false,
+    val detailedRecordsCount: Int = 0
 ) {
     companion object {
         val EMPTY = AccountOverviewStats(
@@ -94,7 +102,10 @@ data class AccountOverviewStats(
             overallFiftyFiftyWinRate = null,
             fiftyFiftyWins = 0,
             fiftyFiftyLosses = 0,
-            bannerStats = emptyList()
+            bannerStats = emptyList(),
+            totalUnknownNonHigh = 0,
+            hasOfficialHistorySupplement = false,
+            detailedRecordsCount = 0
         )
     }
 }

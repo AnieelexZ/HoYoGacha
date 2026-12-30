@@ -15,6 +15,7 @@ import com.hoyogacha.app.data.remote.CheckInRemoteClient
 import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
 import com.hoyogacha.app.data.remote.ItemIconRepository
 import com.hoyogacha.app.data.remote.PassportRemoteClient
+import com.hoyogacha.app.data.remote.ZzzOfficialGachaRemoteClient
 import com.hoyogacha.app.data.repository.GachaRepository
 
 class HoYoGachaApplication : Application(), ImageLoaderFactory {
@@ -34,6 +35,10 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
     val checkInCacheStore: CheckInCacheStore by lazy { CheckInCacheStore(this) }
 
     val passportRemoteClient: PassportRemoteClient by lazy { PassportRemoteClient() }
+
+    val zzzOfficialGachaRemoteClient: ZzzOfficialGachaRemoteClient by lazy {
+        ZzzOfficialGachaRemoteClient(passportRemoteClient)
+    }
 
     val dailyNoteRemoteClient: DailyNoteRemoteClient by lazy { DailyNoteRemoteClient(passportRemoteClient) }
 

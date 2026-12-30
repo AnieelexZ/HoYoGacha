@@ -156,13 +156,14 @@ app/src/main/java/com/hoyogacha/app/
   - [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT，参考绝区零 2.0 随便观/百通宝字段与游戏福利签到接口/签名）
   - [`Ljzd-PRO/nonebot-plugin-mystool`](https://github.com/Ljzd-PRO/nonebot-plugin-mystool)（MIT，参考国服星铁小组件便笺接口与签名）
   - [`AUTO-MAS-Project/AUTO-MAS`](https://github.com/AUTO-MAS-Project/AUTO-MAS)（AGPL-3.0，仅参考米游社风控验证码错误码集合与星铁小组件请求头兼容说明，未复制源码）
+  - [`atian25/zzz-stats`](https://github.com/atian25/zzz-stats)（MIT，参考米游社绝区零「调频统计工具」`nap_gacha_record` 接口路径、版本分片上限与响应结构）
 - **运行时图标数据源**（均由客户端动态拉取，**不随源码或 APK 分发**）：
   - [`Mar-7th/StarRailRes`](https://github.com/Mar-7th/StarRailRes)（AGPL-3.0，经 jsDelivr 加载角色/光锥与开拓力图标）
   - [`ZZZure/ZZZ-Plugin`](https://github.com/ZZZure/ZZZ-Plugin)（AGPL-3.0，经 jsDelivr 加载绝区零电量图标）
   - [`EnkaNetwork/API-docs`](https://github.com/EnkaNetwork/API-docs) & `enka.network`
   - Project Amber（`gi.yatta.moe`，原神角色/武器与原粹树脂图标）
   - Hakush.in（`api.hakush.in`）
-  - 米游社观测枢公开静态接口（`api-takumi-static.mihoyo.com`）
+  - 米游社观测枢公开静态接口（`api-takumi-static.mihoyo.com`、`act-webstatic.mihoyo.com`）
 
 ## 隐私安全与开源协议
 
@@ -176,8 +177,8 @@ app/src/main/java/com/hoyogacha/app/
 
 仅在用户主动同步、查看实时便笺、执行每日游戏福利签到、手动检查正式版更新或刷新图库时访问以下域名：
 
-- **官方抽卡、便笺、签到与通行证接口**：`public-operation-{hk4e,hkrpg,nap}.mihoyo.com`、`public-operation-{hk4e,hkrpg,nap}-sg.hoyoverse.com`、`passport-api.miyoushe.com`、`api-takumi.miyoushe.com`、`api-takumi.mihoyo.com`、`api-takumi-record.mihoyo.com`、`act-nap-api.mihoyo.com`、`act.mihoyo.com`、`public-data-api.mihoyo.com`、`ys.mihoyo.com`、`sr.mihoyo.com`
+- **官方抽卡、便笺、签到与通行证接口**：`public-operation-{hk4e,hkrpg,nap}.mihoyo.com`、`public-operation-{hk4e,hkrpg,nap}-sg.hoyoverse.com`、`passport-api.miyoushe.com`、`api-takumi.miyoushe.com`、`api-takumi.mihoyo.com`、`api-takumi-record.mihoyo.com`、`act-api-takumi.mihoyo.com`、`act-nap-api.mihoyo.com`、`act.mihoyo.com`、`public-data-api.mihoyo.com`、`ys.mihoyo.com`、`sr.mihoyo.com`
 - **交互式安全验证与更新检查**：`static.geetest.com`（仅在触发风控时供用户手动完成验证）、`api.github.com`（仅在「关于」页手动点击检查更新时请求）
-- **图库与公开静态资源**：`gi.yatta.moe`、`cdn.jsdelivr.net`、`enka.network`、`api.hakush.in`、`api-takumi-static.mihoyo.com`
+- **图库与公开静态资源**：`gi.yatta.moe`、`cdn.jsdelivr.net`、`enka.network`、`api.hakush.in`、`api-takumi-static.mihoyo.com`、`act-webstatic.mihoyo.com`
 
 </details>

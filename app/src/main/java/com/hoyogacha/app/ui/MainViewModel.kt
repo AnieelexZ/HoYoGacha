@@ -13,12 +13,15 @@ import com.hoyogacha.app.data.local.GachaRecordEntity
 import com.hoyogacha.app.data.local.PassportSessionStore
 import com.hoyogacha.app.data.local.SavedPassportSession
 import com.hoyogacha.app.data.local.UserPreferencesStore
+import com.hoyogacha.app.data.local.ZzzOfficialBannerSummaryEntity
+import com.hoyogacha.app.data.local.ZzzOfficialSRankRecordEntity
 import com.hoyogacha.app.data.remote.AppUpdateChecker
 import com.hoyogacha.app.data.remote.AppUpdateState
 import com.hoyogacha.app.data.remote.CheckInRemoteClient
 import com.hoyogacha.app.data.remote.DailyNoteGeetestPrompt
 import com.hoyogacha.app.data.remote.DailyNoteNeedGeetestException
 import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
+import com.hoyogacha.app.data.remote.GachaApiException
 import com.hoyogacha.app.data.remote.GachaUrlParser
 import com.hoyogacha.app.data.remote.GameSignOutcome
 import com.hoyogacha.app.data.remote.IconCatalogSnapshot
@@ -26,6 +29,7 @@ import com.hoyogacha.app.data.remote.ItemIconRepository
 import com.hoyogacha.app.data.remote.PassportRemoteClient
 import com.hoyogacha.app.data.remote.QrLoginTicket
 import com.hoyogacha.app.data.remote.QrPollState
+import com.hoyogacha.app.data.remote.ZzzOfficialGachaRemoteClient
 import com.hoyogacha.app.data.repository.GachaRepository
 import com.hoyogacha.app.domain.GachaStatisticsCalculator
 import com.hoyogacha.app.domain.UigfExportVersion
@@ -75,7 +79,8 @@ data class RecordDisplayItem(
     val record: GachaRecordEntity,
     val bannerName: String,
     val iconUrl: String? = null,
-    val pityUsed: Int? = null
+    val pityUsed: Int? = null,
+    val isOfficialHistoryOnly: Boolean = false
 )
 
 @Immutable
@@ -148,6 +153,7 @@ class MainViewModel(
     private val userPreferencesStore: UserPreferencesStore,
     private val passportSessionStore: PassportSessionStore,
     private val passportRemoteClient: PassportRemoteClient,
+    private val zzzOfficialGachaRemoteClient: ZzzOfficialGachaRemoteClient,
     private val dailyNoteRemoteClient: DailyNoteRemoteClient,
     private val dailyNoteCacheStore: DailyNoteCacheStore,
     private val checkInCacheStore: CheckInCacheStore,
@@ -287,38 +293,110 @@ class MainViewModel(
             accounts.firstOrNull { it.uid == desiredUid } ?: accounts.firstOrNull()
         }.distinctUntilChanged()
 
-        val recordsFlow = activeAccountFlow
+        val activeUidFlow = activeAccountFlow
             .map { it?.uid }
             .distinctUntilChanged()
-            .flatMapLatest { uid ->
-                if (uid == null) flowOf(emptyList()) else repository.observeRecords(game, uid)
+
+        val recordsFlow = activeUidFlow.flatMapLatest { uid ->
+            if (uid == null) flowOf(emptyList()) else repository.observeRecords(game, uid)
+        }
+
+        val zzzOfficialSummariesFlow: Flow<List<ZzzOfficialBannerSummaryEntity>> =
+            if (game == GameType.ZZZ) {
+                activeUidFlow.flatMapLatest { uid ->
+                    if (uid == null) flowOf(emptyList()) else repository.observeZzzOfficialBannerSummaries(uid)
+                }
+            } else {
+                flowOf(emptyList())
             }
 
-        val analyticsFlow = recordsFlow
-            .map { records ->
-                val stats = GachaStatisticsCalculator.calculate(game, records)
-                val pityMap = stats.bannerStats
-                    .flatMap { it.highRankHistory }
-                    .associate { it.recordId to it.pityUsed }
-                val nonLowRank = records.filterNot { game.isLowRank(it.rankType) }
-                val availableTypes = game.sortItemTypes(nonLowRank.map { it.itemType })
-                val optionalBannerCodesPresent = records
-                    .map { game.normalizeBannerType(it.uigfGachaType.ifBlank { it.gachaType }) }
-                    .toHashSet()
-                val filterBanners = game.banners.filter { banner ->
-                    (!banner.isUgcBanner && !banner.isOptionalBanner) || banner.code in optionalBannerCodesPresent
+        val zzzOfficialSRanksFlow: Flow<List<ZzzOfficialSRankRecordEntity>> =
+            if (game == GameType.ZZZ) {
+                activeUidFlow.flatMapLatest { uid ->
+                    if (uid == null) flowOf(emptyList()) else repository.observeZzzOfficialSRankRecords(uid)
                 }
+            } else {
+                flowOf(emptyList())
+            }
 
-                ComputedAnalytics(
-                    overviewStats = stats,
-                    highRankPityMap = pityMap,
-                    allRecordsCount = records.size,
-                    nonLowRankRecords = nonLowRank,
-                    availableBannersForFilter = filterBanners,
-                    availableItemTypes = availableTypes
+        val analyticsFlow = combine(
+            recordsFlow,
+            zzzOfficialSummariesFlow,
+            zzzOfficialSRanksFlow
+        ) { records, officialSummaries, officialSRanks ->
+            val stats: AccountOverviewStats
+            val supplementarySRanks: List<ZzzOfficialSRankRecordEntity>
+            if (game == GameType.ZZZ && (officialSummaries.isNotEmpty() || officialSRanks.isNotEmpty())) {
+                val merged = GachaStatisticsCalculator.calculateZzzMerged(
+                    detailedRecords = records,
+                    officialSummaries = officialSummaries,
+                    officialSRecords = officialSRanks
+                )
+                stats = merged.overviewStats
+                supplementarySRanks = merged.supplementarySRankRecords
+            } else {
+                stats = GachaStatisticsCalculator.calculate(game, records)
+                supplementarySRanks = emptyList()
+            }
+
+            val pityMap = stats.bannerStats
+                .flatMap { it.highRankHistory }
+                .associate { it.recordId to it.pityUsed }
+
+            val detailedNonLowRank = records.filterNot { game.isLowRank(it.rankType) }
+            val officialOnlyRecordIds = HashSet<String>(supplementarySRanks.size)
+            val officialIconUrlsById = HashMap<String, String>(supplementarySRanks.size)
+
+            val combinedNonLowRank = if (supplementarySRanks.isEmpty()) {
+                detailedNonLowRank
+            } else {
+                // UI-only projection for ZZZ Overview Details tab; never persisted into `gacha_records`
+                val virtualOfficialRows = supplementarySRanks.map { off ->
+                    val displayId = GachaStatisticsCalculator.officialRecordDisplayId(off.bannerCode, off.sort)
+                    officialOnlyRecordIds.add(displayId)
+                    if (off.iconUrl.isNotBlank()) {
+                        officialIconUrlsById[displayId] = off.iconUrl
+                    }
+                    GachaRecordEntity(
+                        id = displayId,
+                        gameCode = GameType.ZZZ.code,
+                        uid = off.uid,
+                        gachaType = off.bannerCode,
+                        uigfGachaType = GameType.ZZZ.normalizeBannerType(off.bannerCode),
+                        itemId = off.itemId,
+                        time = off.time,
+                        name = off.name,
+                        itemType = off.itemType,
+                        rankType = GameType.ZZZ.highRankCode
+                    )
+                }
+                (detailedNonLowRank + virtualOfficialRows).sortedWith(
+                    compareByDescending<GachaRecordEntity> { it.time }
+                        .thenByDescending { it.id.length }
+                        .thenByDescending { it.id }
                 )
             }
-            .flowOn(Dispatchers.Default)
+
+            val availableTypes = game.sortItemTypes(combinedNonLowRank.map { it.itemType })
+            val optionalBannerCodesPresent = (
+                records.map { game.normalizeBannerType(it.uigfGachaType.ifBlank { it.gachaType }) } +
+                    supplementarySRanks.map { game.normalizeBannerType(it.bannerCode) }
+                ).toHashSet()
+            val filterBanners = game.banners.filter { banner ->
+                (!banner.isUgcBanner && !banner.isOptionalBanner) || banner.code in optionalBannerCodesPresent
+            }
+
+            ComputedAnalytics(
+                overviewStats = stats,
+                highRankPityMap = pityMap,
+                allRecordsCount = records.size,
+                nonLowRankRecords = combinedNonLowRank,
+                officialOnlyRecordIds = officialOnlyRecordIds,
+                officialIconUrlsById = officialIconUrlsById,
+                availableBannersForFilter = filterBanners,
+                availableItemTypes = availableTypes
+            )
+        }.flowOn(Dispatchers.Default)
 
         val statsWithIconsFlow = combine(analyticsFlow, iconRepository.catalog) { analytics, catalog ->
             val enrichedBanners = analytics.overviewStats.bannerStats.map { banner ->
@@ -327,15 +405,14 @@ class MainViewModel(
                 } else {
                     banner.copy(
                         highRankHistory = banner.highRankHistory.map { pull ->
-                            pull.copy(
-                                iconUrl = ItemIconRepository.resolveIconUrlFromSnapshot(
-                                    game = game,
-                                    itemId = pull.itemId,
-                                    itemName = pull.name,
-                                    itemType = pull.itemType,
-                                    snapshot = catalog
-                                )
-                            )
+                            val resolvedIcon = ItemIconRepository.resolveIconUrlFromSnapshot(
+                                game = game,
+                                itemId = pull.itemId,
+                                itemName = pull.name,
+                                itemType = pull.itemType,
+                                snapshot = catalog
+                            ) ?: pull.officialIconUrl
+                            pull.copy(iconUrl = resolvedIcon)
                         }
                     )
                 }
@@ -364,6 +441,8 @@ class MainViewModel(
                             records = analytics.nonLowRankRecords,
                             filter = filter,
                             highRankPityMap = analytics.highRankPityMap,
+                            officialOnlyRecordIds = analytics.officialOnlyRecordIds,
+                            officialIconUrlsById = analytics.officialIconUrlsById,
                             iconCatalog = iconCatalog
                         )
                     }.flowOn(Dispatchers.Default)
@@ -1414,6 +1493,105 @@ class MainViewModel(
         }
     }
 
+    private data class PassportRoleSyncOutcome(
+        val game: GameType,
+        val uid: String,
+        val detailedNewlyAdded: Int,
+        val detailedTotalStored: Int,
+        val officialSCount: Int? = null,
+        val officialWarning: String? = null
+    )
+
+    private suspend fun syncSinglePassportRole(
+        session: SavedPassportSession,
+        role: BoundGameRole,
+        fullSync: Boolean,
+        progressPrefix: String = ""
+    ): PassportRoleSyncOutcome {
+        fun prefixStatus(text: String): String =
+            if (progressPrefix.isBlank()) text else "$progressPrefix$text"
+
+        var detailedNewlyAdded = 0
+        var detailedTotalStored = 0
+        var resolvedUid = role.gameUid.trim()
+        var detailedSyncError: Exception? = null
+
+        // Phase 1: Standard 6-month detailed records -> `gacha_records` (UIGF-compliant)
+        try {
+            val parsedUrl = passportRemoteClient.generateGachaUrl(session, role).getOrThrow()
+            val summary = repository.syncFromParsedUrl(
+                parsedUrl = parsedUrl,
+                fullSync = fullSync,
+                preferredNickname = role.nickname,
+                onProgress = { p ->
+                    syncProgressFlow.value = p.copy(statusText = prefixStatus(p.statusText))
+                }
+            ).getOrThrow()
+            resolvedUid = summary.uid
+            detailedNewlyAdded = summary.newlyAddedCount
+            detailedTotalStored = summary.totalStoredCount
+        } catch (err: Exception) {
+            // For ZZZ, if no detailed records exist in the past 6 months (retcode 0), still attempt Phase 2
+            val isZzzEmptyRecent = role.gameType == GameType.ZZZ &&
+                err is GachaApiException &&
+                err.retcode == 0
+            if (isZzzEmptyRecent) {
+                detailedSyncError = err
+            } else {
+                throw err
+            }
+        }
+
+        // Phase 2: ZZZ Miyoushe all-time S-rank stats -> isolated `zzz_official_*` tables only
+        var officialSCount: Int? = null
+        var officialWarning: String? = null
+        if (role.gameType == GameType.ZZZ) {
+            val latestSession = passportSessionStore.sessions.value
+                .firstOrNull { it.sessionKey == session.sessionKey } ?: session
+            val officialResult = zzzOfficialGachaRemoteClient.fetchOfficialGachaData(
+                session = latestSession,
+                role = role,
+                onProgress = { p ->
+                    syncProgressFlow.value = p.copy(statusText = prefixStatus(p.statusText))
+                }
+            )
+            officialResult.onSuccess { outcome ->
+                outcome.updatedSession?.let {
+                    passportSessionStore.upsertSession(it, preserveHiddenRoles = true)
+                }
+                val hasOfficialData = outcome.summaries.any { it.totalCount > 0 } ||
+                    outcome.sRankRecords.isNotEmpty()
+                if (hasOfficialData) {
+                    repository.saveZzzOfficialGachaData(
+                        uid = outcome.uid,
+                        region = outcome.region,
+                        preferredNickname = role.nickname,
+                        summaries = outcome.summaries,
+                        sRankRecords = outcome.sRankRecords
+                    )
+                    resolvedUid = outcome.uid
+                    officialSCount = outcome.sRankRecords.size
+                } else if (detailedSyncError != null) {
+                    throw detailedSyncError
+                }
+            }.onFailure { err ->
+                if (detailedSyncError != null) {
+                    throw detailedSyncError
+                }
+                officialWarning = err.message ?: "米游社开服统计接口暂不可用"
+            }
+        }
+
+        return PassportRoleSyncOutcome(
+            game = role.gameType,
+            uid = resolvedUid,
+            detailedNewlyAdded = detailedNewlyAdded,
+            detailedTotalStored = detailedTotalStored,
+            officialSCount = officialSCount,
+            officialWarning = officialWarning
+        )
+    }
+
     fun syncBoundRole(session: SavedPassportSession, role: BoundGameRole) {
         if (isSyncingFlow.value) return
         if (!role.supportsDirectPassportSync(session.region)) {
@@ -1438,20 +1616,26 @@ class MainViewModel(
                 statusText = "正在通过 ${session.region.badgeLabel} 申请 ${role.gameType.shortName} 抽卡凭证..."
             )
             try {
-                val parsedUrl = passportRemoteClient.generateGachaUrl(session, role).getOrThrow()
-                val summary = repository.syncFromParsedUrl(
-                    parsedUrl = parsedUrl,
-                    fullSync = fullSync,
-                    preferredNickname = role.nickname,
-                    onProgress = { progress -> syncProgressFlow.value = progress }
-                ).getOrThrow()
-
-                persistActiveSelection(summary.game, summary.uid)
-                _events.tryEmit(
-                    UiEvent.ShowMessage(
-                        "${summary.game.shortName} ${role.displayName} 同步完成！新增 ${summary.newlyAddedCount} 条（共 ${summary.totalStoredCount} 条）"
-                    )
+                val outcome = syncSinglePassportRole(
+                    session = session,
+                    role = role,
+                    fullSync = fullSync
                 )
+                persistActiveSelection(outcome.game, outcome.uid)
+                val msg = buildString {
+                    append("${outcome.game.shortName} ${role.displayName} 同步完成！")
+                    if (outcome.detailedTotalStored > 0 || outcome.officialSCount == null) {
+                        append("详细记录新增 ${outcome.detailedNewlyAdded} 条（共 ${outcome.detailedTotalStored} 条）")
+                    } else {
+                        append("近 6 月暂无详细记录")
+                    }
+                    if (outcome.officialSCount != null) {
+                        append("，已同步开服 S 级统计（${outcome.officialSCount} 个 S 级）")
+                    } else if (!outcome.officialWarning.isNullOrBlank()) {
+                        append("；开服 S 级统计拉取失败：${outcome.officialWarning}")
+                    }
+                }
+                _events.tryEmit(UiEvent.ShowMessage(msg))
             } catch (err: Exception) {
                 _events.tryEmit(
                     UiEvent.ShowMessage("${role.gameType.shortName} 同步失败：${err.message ?: "请检查登录态或网络"}")
@@ -1486,6 +1670,7 @@ class MainViewModel(
             isSyncingFlow.value = true
             var successRoles = 0
             var totalAdded = 0
+            var syncedZzzOfficial = false
             var lastError: String? = null
             try {
                 for ((idx, role) in syncableRoles.withIndex()) {
@@ -1498,33 +1683,34 @@ class MainViewModel(
                         totalFetched = totalAdded,
                         statusText = "[${idx + 1}/${syncableRoles.size}] 正在同步 ${role.gameType.shortName} · ${role.displayName}..."
                     )
+                    val latestSession = passportSessionStore.sessions.value
+                        .firstOrNull { it.sessionKey == session.sessionKey } ?: session
                     val res = runCatching {
-                        val parsedUrl = passportRemoteClient.generateGachaUrl(session, role).getOrThrow()
-                        repository.syncFromParsedUrl(
-                            parsedUrl = parsedUrl,
+                        syncSinglePassportRole(
+                            session = latestSession,
+                            role = role,
                             fullSync = fullSync,
-                            preferredNickname = role.nickname,
-                            onProgress = { p ->
-                                syncProgressFlow.value = p.copy(
-                                    statusText = "[${idx + 1}/${syncableRoles.size}] ${role.gameType.shortName} · ${p.statusText}"
-                                )
-                            }
-                        ).getOrThrow()
+                            progressPrefix = "[${idx + 1}/${syncableRoles.size}] ${role.gameType.shortName} · "
+                        )
                     }
-                    res.onSuccess { summary ->
+                    res.onSuccess { outcome ->
                         successRoles += 1
-                        totalAdded += summary.newlyAddedCount
-                        persistActiveSelection(summary.game, summary.uid, switchGame = false)
+                        totalAdded += outcome.detailedNewlyAdded
+                        if (outcome.officialSCount != null) {
+                            syncedZzzOfficial = true
+                        }
+                        persistActiveSelection(outcome.game, outcome.uid, switchGame = false)
                     }.onFailure { err ->
                         lastError = "${role.gameType.shortName}: ${err.message}"
                     }
                 }
 
+                val officialNote = if (syncedZzzOfficial) "，含绝区零开服 S 级统计" else ""
                 val skippedNote = if (skippedCount > 0) "（已跳过 $skippedCount 个需云游戏/链接同步的角色）" else ""
                 val msg = if (lastError == null) {
-                    "已完成 $successRoles 个角色一键同步，共新增 $totalAdded 条抽卡记录$skippedNote"
+                    "已完成 $successRoles 个角色一键同步，共新增 $totalAdded 条抽卡记录$officialNote$skippedNote"
                 } else {
-                    "已完成 $successRoles/${syncableRoles.size} 个角色（新增 $totalAdded 条）$skippedNote，部分失败：$lastError"
+                    "已完成 $successRoles/${syncableRoles.size} 个角色（新增 $totalAdded 条$officialNote）$skippedNote，部分失败：$lastError"
                 }
                 _events.tryEmit(UiEvent.ShowMessage(msg))
             } finally {
@@ -1569,6 +1755,8 @@ class MainViewModel(
         records: List<GachaRecordEntity>,
         filter: RecordsFilterState,
         highRankPityMap: Map<String, Int>,
+        officialOnlyRecordIds: Set<String>,
+        officialIconUrlsById: Map<String, String>,
         iconCatalog: IconCatalogSnapshot
     ): List<RecordDisplayItem> {
         val query = filter.searchQuery.trim().lowercase()
@@ -1592,12 +1780,13 @@ class MainViewModel(
                     itemName = rec.name,
                     itemType = rec.itemType,
                     snapshot = iconCatalog
-                )
+                ) ?: officialIconUrlsById[rec.id]
                 RecordDisplayItem(
                     record = rec,
                     bannerName = bannerName,
                     iconUrl = iconUrl,
-                    pityUsed = highRankPityMap[rec.id]
+                    pityUsed = highRankPityMap[rec.id],
+                    isOfficialHistoryOnly = rec.id in officialOnlyRecordIds
                 )
             }
             .toList()
@@ -1798,6 +1987,8 @@ class MainViewModel(
         val highRankPityMap: Map<String, Int> = emptyMap(),
         val allRecordsCount: Int = 0,
         val nonLowRankRecords: List<GachaRecordEntity> = emptyList(),
+        val officialOnlyRecordIds: Set<String> = emptySet(),
+        val officialIconUrlsById: Map<String, String> = emptyMap(),
         val availableBannersForFilter: List<BannerConfig> = GameType.GENSHIN.banners.filterNot { it.isUgcBanner || it.isOptionalBanner },
         val availableItemTypes: List<String> = emptyList()
     )
@@ -1833,6 +2024,7 @@ class MainViewModel(
         private val userPreferencesStore: UserPreferencesStore,
         private val passportSessionStore: PassportSessionStore,
         private val passportRemoteClient: PassportRemoteClient,
+        private val zzzOfficialGachaRemoteClient: ZzzOfficialGachaRemoteClient,
         private val dailyNoteRemoteClient: DailyNoteRemoteClient,
         private val dailyNoteCacheStore: DailyNoteCacheStore,
         private val checkInCacheStore: CheckInCacheStore,
@@ -1847,6 +2039,7 @@ class MainViewModel(
                 userPreferencesStore = userPreferencesStore,
                 passportSessionStore = passportSessionStore,
                 passportRemoteClient = passportRemoteClient,
+                zzzOfficialGachaRemoteClient = zzzOfficialGachaRemoteClient,
                 dailyNoteRemoteClient = dailyNoteRemoteClient,
                 dailyNoteCacheStore = dailyNoteCacheStore,
                 checkInCacheStore = checkInCacheStore,

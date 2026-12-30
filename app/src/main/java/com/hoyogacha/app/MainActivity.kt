@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
                         userPreferencesStore = app.userPreferencesStore,
                         passportSessionStore = app.passportSessionStore,
                         passportRemoteClient = app.passportRemoteClient,
+                        zzzOfficialGachaRemoteClient = app.zzzOfficialGachaRemoteClient,
                         dailyNoteRemoteClient = app.dailyNoteRemoteClient,
                         dailyNoteCacheStore = app.dailyNoteCacheStore,
                         checkInCacheStore = app.checkInCacheStore,

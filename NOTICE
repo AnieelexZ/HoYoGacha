@@ -128,6 +128,13 @@ Test-only dependency:
   https://github.com/UIGF-org/mihoyo-api-sdk
   UIGF v4.2 / v4.1 / v4.0, SRGF v1.0 specifications, and Game Record API schemas.
 
+- atian25/zzz-stats (MIT License)
+  https://github.com/atian25/zzz-stats
+  Reference for Miyoushe Zenless Zone Zero official Signal Search Statistical
+  Tool (/event/nap_gacha_record/api/zzz) endpoint paths, version chunking
+  limits, and response schema in
+  app/src/main/java/com/hoyogacha/app/data/remote/ZzzOfficialGachaRemoteClient.kt.
+
 - miHoYo / HoYoverse, Geetest & GitHub public endpoints (runtime only)
   https://public-operation-{hk4e,hkrpg,nap}.mihoyo.com
   https://public-operation-{hk4e,hkrpg,nap}-sg.hoyoverse.com
@@ -136,6 +143,8 @@ Test-only dependency:
   https://api-takumi.mihoyo.com
   https://api-takumi-record.mihoyo.com
   https://api-takumi-static.mihoyo.com
+  https://act-api-takumi.mihoyo.com
+  https://act-webstatic.mihoyo.com
   https://act-nap-api.mihoyo.com
   https://act.mihoyo.com
   https://public-data-api.mihoyo.com

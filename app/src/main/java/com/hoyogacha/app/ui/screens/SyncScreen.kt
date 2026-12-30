@@ -130,7 +130,7 @@ fun SyncScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 ArrowPreference(
                     title = if (uiState.passportSessions.isEmpty()) "米游社扫码登录" else "添加其他米游社账号",
-                    summary = "本地加密保存；支持原神/绝区零一键同步、三游实时便笺与签到（星铁请用下方云游戏或链接）",
+                    summary = "本地加密保存；支持原神/绝区零一键同步（含绝区零开服 S 级统计）、三游实时便笺与签到",
                     startAction = {
                         Box(
                             modifier = Modifier

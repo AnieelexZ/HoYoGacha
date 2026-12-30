@@ -67,6 +67,10 @@ interface GachaDao {
     @Transaction
     suspend fun deleteAccountAndRecords(gameCode: String, uid: String) {
         deleteRecordsByAccount(gameCode, uid)
+        if (gameCode == "nap") {
+            deleteZzzOfficialSummariesByUid(uid)
+            deleteZzzOfficialSRankRecordsByUid(uid)
+        }
         deleteAccount(gameCode, uid)
     }
 
@@ -105,4 +109,48 @@ interface GachaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRecords(records: List<GachaRecordEntity>)
+
+    // =========================================================================
+    // Isolated Miyoushe ZZZ Official All-Time S-Rank Statistics (Never exported to UIGF)
+    // =========================================================================
+
+    @Query("SELECT * FROM zzz_official_banner_summary WHERE uid = :uid")
+    fun observeZzzOfficialBannerSummaries(uid: String): Flow<List<ZzzOfficialBannerSummaryEntity>>
+
+    @Query(
+        """
+        SELECT * FROM zzz_official_s_records
+        WHERE uid = :uid
+        ORDER BY bannerCode ASC, sort ASC, recordTimeSec ASC
+        """
+    )
+    fun observeZzzOfficialSRankRecords(uid: String): Flow<List<ZzzOfficialSRankRecordEntity>>
+
+    @Query("DELETE FROM zzz_official_banner_summary WHERE uid = :uid")
+    suspend fun deleteZzzOfficialSummariesByUid(uid: String)
+
+    @Query("DELETE FROM zzz_official_s_records WHERE uid = :uid")
+    suspend fun deleteZzzOfficialSRankRecordsByUid(uid: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertZzzOfficialSummaries(summaries: List<ZzzOfficialBannerSummaryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertZzzOfficialSRankRecords(records: List<ZzzOfficialSRankRecordEntity>)
+
+    @Transaction
+    suspend fun replaceZzzOfficialData(
+        uid: String,
+        summaries: List<ZzzOfficialBannerSummaryEntity>,
+        records: List<ZzzOfficialSRankRecordEntity>
+    ) {
+        deleteZzzOfficialSummariesByUid(uid)
+        deleteZzzOfficialSRankRecordsByUid(uid)
+        if (summaries.isNotEmpty()) {
+            upsertZzzOfficialSummaries(summaries)
+        }
+        if (records.isNotEmpty()) {
+            upsertZzzOfficialSRankRecords(records)
+        }
+    }
 }

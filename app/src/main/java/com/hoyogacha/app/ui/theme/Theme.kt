@@ -33,6 +33,7 @@ object GachaColors {
     // Banner status badges
     val OffBannerRed = Color(0xFFE54545)
     val GuaranteedTeal = Color(0xFF0E9F8B)
+    val HistoryNeutralGray = Color(0xFF8E96A4)
 
     // HyperOS per-game accent colors (used locally on badges/KPIs without rebuilding root theme)
     fun gameAccent(game: GameType): Color = when (game) {

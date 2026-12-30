@@ -3,6 +3,8 @@ package com.hoyogacha.app.data.repository
 import com.hoyogacha.app.data.local.GachaAccountEntity
 import com.hoyogacha.app.data.local.GachaDao
 import com.hoyogacha.app.data.local.GachaRecordEntity
+import com.hoyogacha.app.data.local.ZzzOfficialBannerSummaryEntity
+import com.hoyogacha.app.data.local.ZzzOfficialSRankRecordEntity
 import com.hoyogacha.app.data.remote.GachaApiClient
 import com.hoyogacha.app.data.remote.GachaUrlParser
 import com.hoyogacha.app.domain.UigfExportVersion
@@ -32,6 +34,55 @@ class GachaRepository(
 
     fun observeRecords(game: GameType, uid: String): Flow<List<GachaRecordEntity>> =
         dao.observeRecords(game.code, uid)
+
+    fun observeZzzOfficialBannerSummaries(uid: String): Flow<List<ZzzOfficialBannerSummaryEntity>> =
+        dao.observeZzzOfficialBannerSummaries(uid)
+
+    fun observeZzzOfficialSRankRecords(uid: String): Flow<List<ZzzOfficialSRankRecordEntity>> =
+        dao.observeZzzOfficialSRankRecords(uid)
+
+    /**
+     * Saves Miyoushe ZZZ official all-time S-rank statistics into isolated tables only.
+     * Never writes anything to `gacha_records`, preserving strict UIGF compliance.
+     */
+    suspend fun saveZzzOfficialGachaData(
+        uid: String,
+        region: String,
+        preferredNickname: String = "",
+        summaries: List<ZzzOfficialBannerSummaryEntity>,
+        sRankRecords: List<ZzzOfficialSRankRecordEntity>
+    ) = withContext(Dispatchers.IO) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return@withContext
+
+        val existingAccount = dao.getAccount(GameType.ZZZ.code, cleanUid)
+        val preservedNickname = existingAccount?.nickname
+            ?.takeUnless { it.startsWith(GachaAccountEntity.DEMO_NICKNAME_PREFIX) }
+            ?.takeIf { it.isNotBlank() }
+            ?: preferredNickname.trim()
+
+        val updatedAccount = GachaAccountEntity(
+            gameCode = GameType.ZZZ.code,
+            uid = cleanUid,
+            region = region.ifBlank { existingAccount?.region.orEmpty() },
+            lang = existingAccount?.lang?.ifBlank { "zh-cn" } ?: "zh-cn",
+            nickname = preservedNickname,
+            lastUrl = "",
+            lastSyncTime = System.currentTimeMillis(),
+            timezoneOffset = existingAccount?.timezoneOffset ?: 8
+        )
+
+        dao.upsertAccount(updatedAccount)
+        dao.replaceZzzOfficialData(
+            uid = cleanUid,
+            summaries = summaries,
+            records = sRankRecords
+        )
+        dao.purgeDemoAccountsForGame(
+            GameType.ZZZ.code,
+            "${GachaAccountEntity.DEMO_NICKNAME_PREFIX}%"
+        )
+    }
 
     /**
      * One-time housekeeping on startup:
@@ -137,7 +188,11 @@ class GachaRepository(
         runCatching {
             val account = dao.getAccount(game.code, uid)
                 ?: throw IllegalStateException("找不到指定的账号记录")
+            // Strictly read only standard detailed records from `gacha_records` (never ZZZ official S-only tables)
             val records = dao.getRecordsAscending(game.code, uid)
+            if (records.isEmpty()) {
+                throw IllegalStateException("当前账号暂无符合 UIGF 规范的详细抽卡记录（米游社开服 S 级历史不含 A/B 级明细，不参与 UIGF 导出）")
+            }
             UigfV4Codec.exportToJson(
                 bundles = listOf(account to records),
                 version = version
@@ -154,8 +209,13 @@ class GachaRepository(
             if (accounts.isEmpty()) {
                 throw IllegalStateException("本地暂无可导出的抽卡记录")
             }
-            val bundles = accounts.map { acc ->
-                acc to dao.getRecordsAscending(acc.gameCode, acc.uid)
+            // Strictly read only standard detailed records from `gacha_records`
+            val bundles = accounts.mapNotNull { acc ->
+                val records = dao.getRecordsAscending(acc.gameCode, acc.uid)
+                if (records.isEmpty()) null else acc to records
+            }
+            if (bundles.isEmpty()) {
+                throw IllegalStateException("本地暂无符合 UIGF 规范的详细抽卡记录可导出")
             }
             UigfV4Codec.exportToJson(
                 bundles = bundles,

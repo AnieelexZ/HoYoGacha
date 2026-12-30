@@ -82,17 +82,22 @@ fun RarityDonutChart(
     highCount: Int,
     midCount: Int,
     lowCount: Int,
+    unknownNonHighCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
-    val total = (highCount + midCount + lowCount).coerceAtLeast(1)
+    val safeUnknown = unknownNonHighCount.coerceAtLeast(0)
+    val sum = highCount + midCount + lowCount + safeUnknown
+    val total = sum.coerceAtLeast(1)
     val highFraction = highCount.toFloat() / total.toFloat()
     val midFraction = midCount.toFloat() / total.toFloat()
     val lowFraction = lowCount.toFloat() / total.toFloat()
+    val unknownFraction = safeUnknown.toFloat() / total.toFloat()
     val trackColor = MiuixTheme.colorScheme.secondaryContainer
 
     val highSweep = highFraction * 360f
     val midSweep = midFraction * 360f
     val lowSweep = lowFraction * 360f
+    val unknownSweep = unknownFraction * 360f
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -154,12 +159,24 @@ fun RarityDonutChart(
                         size = arcSize,
                         style = arcStyle
                     )
+                    startAngle += lowSweep
+                }
+                if (unknownSweep > 0.5f) {
+                    drawArc(
+                        color = GachaColors.HistoryNeutralGray,
+                        startAngle = startAngle,
+                        sweepAngle = unknownSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = arcStyle
+                    )
                 }
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "${highCount + midCount + lowCount}",
+                    text = "$sum",
                     style = MiuixTheme.textStyles.title3,
                     fontWeight = FontWeight.Bold,
                     color = MiuixTheme.colorScheme.onSurface
@@ -174,7 +191,7 @@ fun RarityDonutChart(
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(if (safeUnknown > 0) 8.dp else 10.dp)
         ) {
             RarityLegendRow(
                 color = GachaColors.HighRankGold,
@@ -194,6 +211,14 @@ fun RarityDonutChart(
                 count = lowCount,
                 percentage = lowFraction * 100f
             )
+            if (safeUnknown > 0) {
+                RarityLegendRow(
+                    color = GachaColors.HistoryNeutralGray,
+                    label = "历史非${game.highRankLabel.removeSuffix("级")}",
+                    count = safeUnknown,
+                    percentage = unknownFraction * 100f
+                )
+            }
         }
     }
 }
