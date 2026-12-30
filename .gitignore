@@ -12,7 +12,8 @@ local.properties
 *.pfx
 *.pem
 google-services.json
-.agents/
+.agents/*
+!.agents/environment.json
 
 # Local databases
 *.db
