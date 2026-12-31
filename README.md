@@ -92,7 +92,7 @@
 | UI 与动画 | Jetpack Compose · `compose-miuix-ui/miuix 0.9.5-rc06`（Apache-2.0）· 内联矢量图标 `AppIcons`（Apache-2.0） |
 | 存储与安全 | Room `2.8.5` · SharedPreferences · Android Keystore `AES-256-GCM`（fail-closed） |
 | 网络与媒体 | OkHttp `4.12.0` · `kotlinx-serialization-json 1.11.0` · Coil `2.7.0`（24 MB 磁盘缓存上限）· ZXing `3.5.3` |
-| 构建优化 | R8 全量代码与资源压缩 · ART Baseline Profile |
+| 构建优化 | R8 全量代码与资源压缩 |
 
 <details>
 <summary>项目目录结构</summary>
@@ -178,7 +178,7 @@ app/src/main/java/com/hoyogacha/app/
 仅在用户主动同步、查看实时便笺、执行每日游戏福利签到、手动检查正式版更新或刷新图库时访问以下域名：
 
 - **官方抽卡、便笺、签到与通行证接口**：`public-operation-{hk4e,hkrpg,nap}.mihoyo.com`、`public-operation-{hk4e,hkrpg,nap}-sg.hoyoverse.com`、`passport-api.miyoushe.com`、`api-takumi.miyoushe.com`、`api-takumi.mihoyo.com`、`api-takumi-record.mihoyo.com`、`act-api-takumi.mihoyo.com`、`act-nap-api.mihoyo.com`、`act.mihoyo.com`、`public-data-api.mihoyo.com`、`ys.mihoyo.com`、`sr.mihoyo.com`
-- **交互式安全验证与更新检查**：`static.geetest.com`（仅在触发风控时供用户手动完成验证）、`api.github.com`（仅在「关于」页手动点击检查更新时请求）
+- **交互式安全验证与更新检查**：`static.geetest.com`（仅在触发风控时供用户手动完成验证）、`gitee.com` / `fastly.jsdelivr.net` / `cdn.jsdelivr.net` / `anieelexz.github.io` / `github.com`（仅在「关于」页手动点击检查更新时请求静态元数据与发布页跳转）
 - **图库与公开静态资源**：`gi.yatta.moe`、`cdn.jsdelivr.net`、`enka.network`、`api.hakush.in`、`api-takumi-static.mihoyo.com`、`act-webstatic.mihoyo.com`
 
 </details>

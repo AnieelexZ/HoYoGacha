@@ -197,12 +197,15 @@ class ItemIconRepository(
         val zhLoc = HashMap<String, String>()
         httpGetOrNull("https://cdn.jsdelivr.net/gh/EnkaNetwork/API-docs@master/store/zzz/locs.json")
             ?.let { body ->
-                runCatching {
+                try {
                     val root = json.parseToJsonElement(body).jsonObject
-                    val zhObj = root["zh-cn"]?.jsonObject ?: return@runCatching
-                    for ((k, v) in zhObj) {
-                        zhLoc[k] = v.jsonPrimitive.content
+                    val zhObj = root["zh-cn"]?.jsonObject
+                    if (zhObj != null) {
+                        for ((k, v) in zhObj) {
+                            zhLoc[k] = v.jsonPrimitive.content
+                        }
                     }
+                } catch (_: Exception) {
                 }
             }
 
@@ -315,8 +318,9 @@ class ItemIconRepository(
     }
 
     private fun saveCachedCatalog(snapshot: IconCatalogSnapshot) {
-        runCatching {
+        try {
             cacheFile.writeText(json.encodeToString(snapshot))
+        } catch (_: Exception) {
         }
     }
 

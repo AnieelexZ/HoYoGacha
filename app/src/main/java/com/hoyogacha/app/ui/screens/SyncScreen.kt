@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -73,6 +74,9 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+private const val SYNC_PASSPORT_HEADER_ITEMS = 2 // passport_section_title + passport_login_card
+private const val SYNC_CLOUD_SECTION_ITEMS = 2   // cloud_section_title + cloud_game_card
 
 @Composable
 fun SyncScreen(
@@ -230,8 +234,11 @@ fun SyncScreen(
                     onUseCloudSyncForRole = { target -> activeCloudTarget = target },
                     onUseUrlSyncForRole = { role ->
                         scope.launch {
-                            val targetIndex = 4 + uiState.passportSessions.size
-                            listState.animateScrollToItem(targetIndex)
+                            val urlSectionIndex = listState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == "sync_section_title" }
+                                ?.index
+                                ?: (SYNC_PASSPORT_HEADER_ITEMS + uiState.passportSessions.size + SYNC_CLOUD_SECTION_ITEMS)
+                            listState.animateScrollToItem(urlSectionIndex)
                         }
                         onNotifyMessage(
                             "${role.gameType.displayName}国服受米游社接口限制，请在此粘贴游戏内抽卡链接同步"
@@ -441,8 +448,14 @@ fun SyncScreen(
 
     // === Dialog 1: 米游社扫码登录 ===
     val qrState = uiState.qrLoginState
-    val qrBitmap = remember(qrState.qrUrl) {
-        if (qrState.qrUrl.isNotBlank()) QrCodeTools.generateQrBitmap(qrState.qrUrl, 520) else null
+    val qrBitmap by produceState<Bitmap?>(initialValue = null, key1 = qrState.qrUrl) {
+        value = if (qrState.qrUrl.isNotBlank()) {
+            withContext(Dispatchers.Default) {
+                QrCodeTools.generateQrBitmap(qrState.qrUrl, 520)
+            }
+        } else {
+            null
+        }
     }
     GlassDialog(
         show = qrState.visible,
@@ -456,11 +469,12 @@ fun SyncScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val readyQrBitmap = qrBitmap
             when {
-                qrState.isLoading -> {
+                qrState.isLoading || (qrState.errorText == null && qrState.qrUrl.isNotBlank() && readyQrBitmap == null) -> {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     Text(
-                        text = qrState.statusText,
+                        text = if (qrState.isLoading) qrState.statusText else "正在生成登录二维码...",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
@@ -501,7 +515,7 @@ fun SyncScreen(
                     }
                 }
 
-                qrBitmap != null -> {
+                readyQrBitmap != null -> {
                     Box(
                         modifier = Modifier
                             .size(216.dp)
@@ -511,7 +525,7 @@ fun SyncScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            bitmap = qrBitmap.asImageBitmap(),
+                            bitmap = readyQrBitmap.asImageBitmap(),
                             contentDescription = "米游社登录二维码",
                             modifier = Modifier.fillMaxSize()
                         )
@@ -527,10 +541,10 @@ fun SyncScreen(
                     GlassDialogButton(
                         onClick = {
                             if (QrCodeTools.needsLegacyStoragePermission(context)) {
-                                pendingSaveQrBitmap = qrBitmap
+                                pendingSaveQrBitmap = readyQrBitmap
                                 legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                             } else {
-                                saveQrAndOpenMiyoushe(qrBitmap)
+                                saveQrAndOpenMiyoushe(readyQrBitmap)
                             }
                         },
                         role = GlassDialogButtonRole.Primary,

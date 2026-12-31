@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -229,94 +231,99 @@ fun GeetestVerifyWebViewDialog(
                 }
             } else {
                 val mainHandler = remember { Handler(Looper.getMainLooper()) }
-                AndroidView(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    factory = { context ->
-                        WebView(context).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            settings.useWideViewPort = true
-                            settings.loadWithOverviewMode = true
-                            webChromeClient = WebChromeClient()
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): Boolean {
-                                    val url = request?.url ?: return true
-                                    val scheme = url.scheme?.lowercase().orEmpty()
-                                    val host = url.host?.lowercase().orEmpty()
-                                    val hostAllowed = ALLOWED_VERIFY_HOSTS.any { allowed ->
-                                        host == allowed || host.endsWith(".$allowed")
+                val latestOnProofReady by rememberUpdatedState(onProofReady)
+                val latestOnDismiss by rememberUpdatedState(onDismiss)
+                key(challenge.targetKey, challenge.challenge) {
+                    AndroidView(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        factory = { context ->
+                            WebView(context).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
+                                webChromeClient = WebChromeClient()
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean {
+                                        val url = request?.url ?: return true
+                                        val scheme = url.scheme?.lowercase().orEmpty()
+                                        val host = url.host?.lowercase().orEmpty()
+                                        val hostAllowed = ALLOWED_VERIFY_HOSTS.any { allowed ->
+                                            host == allowed || host.endsWith(".$allowed")
+                                        }
+                                        return scheme != "https" || !hostAllowed
                                     }
-                                    return scheme != "https" || !hostAllowed
                                 }
-                            }
-                            addJavascriptInterface(
-                                object {
-                                    @JavascriptInterface
-                                    fun onSuccess(resChallenge: String, validate: String, seccode: String) {
-                                        mainHandler.post {
-                                            if (!hasDispatched && validate.isNotBlank() && seccode.isNotBlank()) {
-                                                hasDispatched = true
-                                                onProofReady(
-                                                    GeetestProof(
-                                                        challenge = resChallenge.ifBlank { challenge.challenge },
-                                                        validate = validate,
-                                                        seccode = seccode
+                                addJavascriptInterface(
+                                    object {
+                                        @JavascriptInterface
+                                        fun onSuccess(resChallenge: String, validate: String, seccode: String) {
+                                            mainHandler.post {
+                                                if (!hasDispatched && validate.isNotBlank() && seccode.isNotBlank()) {
+                                                    hasDispatched = true
+                                                    latestOnProofReady(
+                                                        GeetestProof(
+                                                            challenge = resChallenge.ifBlank { challenge.challenge },
+                                                            validate = validate,
+                                                            seccode = seccode
+                                                        )
                                                     )
-                                                )
+                                                }
                                             }
                                         }
-                                    }
 
-                                    @JavascriptInterface
-                                    fun onClose() {
-                                        mainHandler.post {
-                                            if (!hasDispatched) {
-                                                onDismiss()
+                                        @JavascriptInterface
+                                        fun onClose() {
+                                            mainHandler.post {
+                                                if (!hasDispatched) {
+                                                    latestOnDismiss()
+                                                }
                                             }
                                         }
-                                    }
 
-                                    @JavascriptInterface
-                                    fun onError(message: String) {
-                                        mainHandler.post {
-                                            if (!hasDispatched) {
-                                                loadError = message.ifBlank { "验证加载失败，请稍后重试" }
+                                        @JavascriptInterface
+                                        fun onError(message: String) {
+                                            mainHandler.post {
+                                                if (!hasDispatched) {
+                                                    loadError = message.ifBlank { "验证加载失败，请稍后重试" }
+                                                }
                                             }
                                         }
-                                    }
-                                },
-                                "HoYoBridge"
-                            )
-                            loadDataWithBaseURL(
-                                "https://act.mihoyo.com/",
-                                htmlContent,
-                                "text/html",
-                                "UTF-8",
-                                null
-                            )
+                                    },
+                                    "HoYoBridge"
+                                )
+                                loadDataWithBaseURL(
+                                    "https://act.mihoyo.com/",
+                                    htmlContent,
+                                    "text/html",
+                                    "UTF-8",
+                                    null
+                                )
+                            }
+                        },
+                        onRelease = { webView ->
+                            mainHandler.removeCallbacksAndMessages(null)
+                            try {
+                                webView.removeJavascriptInterface("HoYoBridge")
+                                webView.stopLoading()
+                                webView.loadUrl("about:blank")
+                                webView.webChromeClient = null
+                                webView.webViewClient = WebViewClient()
+                                webView.removeAllViews()
+                                webView.destroy()
+                            } catch (_: Exception) {
+                            }
                         }
-                    },
-                    onRelease = { webView ->
-                        try {
-                            webView.removeJavascriptInterface("HoYoBridge")
-                            webView.stopLoading()
-                            webView.loadUrl("about:blank")
-                            webView.webChromeClient = null
-                            webView.webViewClient = WebViewClient()
-                            webView.removeAllViews()
-                            webView.destroy()
-                        } catch (_: Exception) {
-                        }
-                    }
-                )
+                    )
+                }
             }
         }
     }

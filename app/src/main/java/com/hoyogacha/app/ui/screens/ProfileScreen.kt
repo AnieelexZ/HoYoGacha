@@ -24,7 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +44,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.hoyogacha.app.data.local.BoundGameRole
@@ -59,6 +65,7 @@ import com.hoyogacha.app.ui.components.HyperPillChip
 import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.components.consumeHorizontalNestedScroll
 import com.hoyogacha.app.ui.theme.GachaColors
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -114,11 +121,30 @@ fun ProfileScreen(
     var renameTarget by remember { mutableStateOf<GachaAccountEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<GachaAccountEntity?>(null) }
     var selectedGameFilter by remember { mutableStateOf<GameType?>(null) }
+    var relativeTimeTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val roleEntries = remember(uiState.passportSessions) {
         uiState.passportSessions.flatMap { session ->
             session.boundRoles.map { role -> PassportRoleEntry(session, role) }
         }
+    }
+
+    LaunchedEffect(roleEntries.isNotEmpty()) {
+        while (roleEntries.isNotEmpty()) {
+            delay(60_000L)
+            relativeTimeTick += 1
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                relativeTimeTick += 1
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val signedTodayCount = remember(roleEntries, uiState.checkInStatesByKey) {
         roleEntries.count { uiState.checkInStatesByKey[it.gameCheckInKey]?.status == CheckInStatus.SIGNED }
@@ -298,6 +324,7 @@ fun ProfileScreen(
                     session = entry.session,
                     role = entry.role,
                     noteState = uiState.dailyNotesByKey[entry.noteKey] ?: RoleDailyNoteState.Idle,
+                    relativeTimeTick = relativeTimeTick,
                     onRefresh = { onRefreshSingleDailyNote(entry.session, entry.role) }
                 )
             }
@@ -436,6 +463,7 @@ private fun RoleDailyNoteCard(
     session: SavedPassportSession,
     role: BoundGameRole,
     noteState: RoleDailyNoteState,
+    relativeTimeTick: Int,
     onRefresh: () -> Unit
 ) {
     val game = role.gameType
@@ -448,7 +476,7 @@ private fun RoleDailyNoteCard(
         RoleDailyNoteState.Idle -> null
     }
     val errorMessage = (noteState as? RoleDailyNoteState.Error)?.message
-    val relativeUpdateText = remember(displayNote?.fetchedAtMillis, noteState) {
+    val relativeUpdateText = remember(displayNote?.fetchedAtMillis, noteState, relativeTimeTick) {
         displayNote?.let { "更新于 ${formatRelativeUpdateTime(it.fetchedAtMillis)}" }
     }
 

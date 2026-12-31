@@ -13,18 +13,45 @@ import com.hoyogacha.app.data.local.UserPreferencesStore
 import com.hoyogacha.app.data.remote.AppUpdateChecker
 import com.hoyogacha.app.data.remote.CheckInRemoteClient
 import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
+import com.hoyogacha.app.data.remote.GachaApiClient
 import com.hoyogacha.app.data.remote.ItemIconRepository
 import com.hoyogacha.app.data.remote.PassportRemoteClient
 import com.hoyogacha.app.data.remote.ZzzOfficialGachaRemoteClient
 import com.hoyogacha.app.data.repository.GachaRepository
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class HoYoGachaApplication : Application(), ImageLoaderFactory {
 
+    /**
+     * Single shared OkHttpClient base so all remote clients and Coil reuse the same
+     * ConnectionPool, Dispatcher thread pool, and HTTP/2 connections via newBuilder().
+     */
+    val sharedHttpClient: OkHttpClient by lazy { OkHttpClient() }
+
     val database: AppDatabase by lazy { AppDatabase.getInstance(this) }
 
-    val repository: GachaRepository by lazy { GachaRepository(database.gachaDao()) }
+    val repository: GachaRepository by lazy {
+        GachaRepository(
+            dao = database.gachaDao(),
+            apiClient = GachaApiClient(
+                sharedHttpClient.newBuilder()
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(20, TimeUnit.SECONDS)
+                    .build()
+            )
+        )
+    }
 
-    val iconRepository: ItemIconRepository by lazy { ItemIconRepository(this) }
+    val iconRepository: ItemIconRepository by lazy {
+        ItemIconRepository(
+            context = this,
+            httpClient = sharedHttpClient.newBuilder()
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .build()
+        )
+    }
 
     val userPreferencesStore: UserPreferencesStore by lazy { UserPreferencesStore(this) }
 
@@ -34,19 +61,55 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
 
     val checkInCacheStore: CheckInCacheStore by lazy { CheckInCacheStore(this) }
 
-    val passportRemoteClient: PassportRemoteClient by lazy { PassportRemoteClient() }
+    val passportRemoteClient: PassportRemoteClient by lazy {
+        PassportRemoteClient(
+            sharedHttpClient.newBuilder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .build()
+        )
+    }
 
     val zzzOfficialGachaRemoteClient: ZzzOfficialGachaRemoteClient by lazy {
-        ZzzOfficialGachaRemoteClient(passportRemoteClient)
+        ZzzOfficialGachaRemoteClient(
+            passportRemoteClient = passportRemoteClient,
+            httpClient = sharedHttpClient.newBuilder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .build()
+        )
     }
 
-    val dailyNoteRemoteClient: DailyNoteRemoteClient by lazy { DailyNoteRemoteClient(passportRemoteClient) }
+    val dailyNoteRemoteClient: DailyNoteRemoteClient by lazy {
+        DailyNoteRemoteClient(
+            passportRemoteClient = passportRemoteClient,
+            httpClient = sharedHttpClient.newBuilder()
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .build()
+        )
+    }
 
     val checkInRemoteClient: CheckInRemoteClient by lazy {
-        CheckInRemoteClient(passportRemoteClient, dailyNoteRemoteClient)
+        CheckInRemoteClient(
+            passportRemoteClient = passportRemoteClient,
+            dailyNoteRemoteClient = dailyNoteRemoteClient,
+            httpClient = sharedHttpClient.newBuilder()
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .build()
+        )
     }
 
-    val appUpdateChecker: AppUpdateChecker by lazy { AppUpdateChecker() }
+    val appUpdateChecker: AppUpdateChecker by lazy {
+        AppUpdateChecker(
+            sharedHttpClient.newBuilder()
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(6, TimeUnit.SECONDS)
+                .callTimeout(8, TimeUnit.SECONDS)
+                .build()
+        )
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -56,6 +119,7 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
+            .okHttpClient { sharedHttpClient }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.20)

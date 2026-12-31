@@ -64,8 +64,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class RecordsFilterState(
@@ -132,6 +134,7 @@ data class MainUiState(
     val urlPreviewError: String? = null,
     val fullSyncMode: Boolean = false,
     val isSyncing: Boolean = false,
+    val isImporting: Boolean = false,
     val syncProgress: FetchProgress? = null,
     val passportSessions: List<SavedPassportSession> = emptyList(),
     val qrLoginState: QrLoginUiState = QrLoginUiState(),
@@ -186,6 +189,7 @@ class MainViewModel(
     private val urlInputFlow = MutableStateFlow("")
     private val fullSyncModeFlow = MutableStateFlow(false)
     private val isSyncingFlow = MutableStateFlow(false)
+    private val isImportingFlow = MutableStateFlow(false)
     private val syncProgressFlow = MutableStateFlow<FetchProgress?>(null)
     private val qrLoginStateFlow = MutableStateFlow(QrLoginUiState())
     private val isRefreshingPassportRolesFlow = MutableStateFlow(false)
@@ -529,6 +533,7 @@ class MainViewModel(
         urlInputFlow,
         fullSyncModeFlow,
         isSyncingFlow,
+        isImportingFlow,
         syncProgressFlow,
         uigfExportVersionFlow,
         iconRepository.catalog,
@@ -539,12 +544,13 @@ class MainViewModel(
         val urlInput = values[0] as String
         val fullSync = values[1] as Boolean
         val isSyncing = values[2] as Boolean
-        val progress = values[3] as FetchProgress?
-        val exportVersion = values[4] as UigfExportVersion
-        val iconCatalog = values[5] as IconCatalogSnapshot
-        val refreshingIcons = values[6] as Boolean
-        val appUpdateState = values[7] as AppUpdateState
-        val showUpdateDialog = values[8] as Boolean
+        val isImporting = values[3] as Boolean
+        val progress = values[4] as FetchProgress?
+        val exportVersion = values[5] as UigfExportVersion
+        val iconCatalog = values[6] as IconCatalogSnapshot
+        val refreshingIcons = values[7] as Boolean
+        val appUpdateState = values[8] as AppUpdateState
+        val showUpdateDialog = values[9] as Boolean
         val previewResult = if (urlInput.isBlank()) null else GachaUrlParser.parse(urlInput)
         SyncMetaBundle(
             urlInput = urlInput,
@@ -552,6 +558,7 @@ class MainViewModel(
             previewError = previewResult?.exceptionOrNull()?.message,
             fullSyncMode = fullSync,
             isSyncing = isSyncing,
+            isImporting = isImporting,
             syncProgress = progress,
             uigfExportVersion = exportVersion,
             iconCatalog = iconCatalog,
@@ -590,6 +597,7 @@ class MainViewModel(
             urlPreviewError = meta.previewError,
             fullSyncMode = meta.fullSyncMode,
             isSyncing = meta.isSyncing,
+            isImporting = meta.isImporting,
             syncProgress = meta.syncProgress,
             passportSessions = passportMeta.sessions,
             qrLoginState = passportMeta.qrLoginState,
@@ -624,7 +632,9 @@ class MainViewModel(
         )
 
         qrPollJob = viewModelScope.launch {
-            val deviceId = passportSessionStore.getOrCreateDeviceId()
+            val deviceId = withContext(Dispatchers.IO) {
+                passportSessionStore.getOrCreateDeviceId()
+            }
             val ticketResult = passportRemoteClient.createCnQrLogin(deviceId)
             val qrTicket = ticketResult.getOrElse { err ->
                 qrLoginStateFlow.value = QrLoginUiState(
@@ -671,7 +681,9 @@ class MainViewModel(
                     }
 
                     is QrPollState.Confirmed -> {
-                        val saveResult = passportSessionStore.upsertSession(state.session)
+                        val saveResult = withContext(Dispatchers.IO) {
+                            passportSessionStore.upsertSession(state.session)
+                        }
                         qrLoginStateFlow.value = QrLoginUiState(visible = false)
                         saveResult.onSuccess {
                             val roleCount = state.session.boundRoles.size
@@ -721,7 +733,10 @@ class MainViewModel(
                             hiddenRoleKeys = emptySet(),
                             nickname = session.nickname.ifBlank { roles.firstOrNull()?.nickname.orEmpty() }
                         )
-                        passportSessionStore.upsertSession(updated, preserveHiddenRoles = false)
+                        val saveResult = withContext(Dispatchers.IO) {
+                            passportSessionStore.upsertSession(updated, preserveHiddenRoles = false)
+                        }
+                        saveResult
                             .onSuccess {
                                 val tip = if (restoredCount > 0) {
                                     "已重新获取 ${session.region.badgeLabel} 全部 ${roles.size} 个绑定角色（已恢复此前移除的角色）"
@@ -746,40 +761,44 @@ class MainViewModel(
     }
 
     fun removeBoundRole(sessionKey: String, role: BoundGameRole) {
-        passportSessionStore.removeRoleFromSession(sessionKey, role.roleKey)
-            .onSuccess {
-                val noteKey = dailyNoteKey(sessionKey, role.roleKey)
-                dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value - noteKey
-                dailyNoteCacheStore.removeKey(noteKey)
-                val checkInKey = gameCheckInKey(sessionKey, role.roleKey)
-                synchronized(checkInStatesByKeyFlow) {
-                    checkInStatesByKeyFlow.value = checkInStatesByKeyFlow.value - checkInKey
+        viewModelScope.launch(Dispatchers.IO) {
+            passportSessionStore.removeRoleFromSession(sessionKey, role.roleKey)
+                .onSuccess {
+                    val noteKey = dailyNoteKey(sessionKey, role.roleKey)
+                    dailyNotesByKeyFlow.update { it - noteKey }
+                    dailyNoteCacheStore.removeKey(noteKey)
+                    val checkInKey = gameCheckInKey(sessionKey, role.roleKey)
+                    synchronized(checkInStatesByKeyFlow) {
+                        checkInStatesByKeyFlow.value = checkInStatesByKeyFlow.value - checkInKey
+                    }
+                    checkInCacheStore.removeKey(checkInKey)
+                    _events.tryEmit(
+                        UiEvent.ShowMessage("已移除 ${role.gameType.shortName} · ${role.displayName}（误移除可点击右上角刷新按钮重新获取）")
+                    )
                 }
-                checkInCacheStore.removeKey(checkInKey)
-                _events.tryEmit(
-                    UiEvent.ShowMessage("已移除 ${role.gameType.shortName} · ${role.displayName}（误移除可点击右上角刷新按钮重新获取）")
-                )
-            }
-            .onFailure { err ->
-                _events.tryEmit(UiEvent.ShowMessage(err.message ?: "保存变更失败"))
-            }
+                .onFailure { err ->
+                    _events.tryEmit(UiEvent.ShowMessage(err.message ?: "保存变更失败"))
+                }
+        }
     }
 
     fun removePassportSession(sessionKey: String) {
-        passportSessionStore.removeSession(sessionKey)
-            .onSuccess {
-                val prefix = "$sessionKey::"
-                dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value.filterKeys { !it.startsWith(prefix) }
-                dailyNoteCacheStore.removeBySessionPrefix(prefix)
-                synchronized(checkInStatesByKeyFlow) {
-                    checkInStatesByKeyFlow.value = checkInStatesByKeyFlow.value.filterKeys { !it.contains(prefix) }
+        viewModelScope.launch(Dispatchers.IO) {
+            passportSessionStore.removeSession(sessionKey)
+                .onSuccess {
+                    val prefix = "$sessionKey::"
+                    dailyNotesByKeyFlow.update { map -> map.filterKeys { !it.startsWith(prefix) } }
+                    dailyNoteCacheStore.removeBySessionPrefix(prefix)
+                    synchronized(checkInStatesByKeyFlow) {
+                        checkInStatesByKeyFlow.value = checkInStatesByKeyFlow.value.filterKeys { !it.contains(prefix) }
+                    }
+                    checkInCacheStore.removeBySessionPrefix(prefix)
+                    _events.tryEmit(UiEvent.ShowMessage("已退出并清除该通行证的本地加密凭证"))
                 }
-                checkInCacheStore.removeBySessionPrefix(prefix)
-                _events.tryEmit(UiEvent.ShowMessage("已退出并清除该通行证的本地加密凭证"))
-            }
-            .onFailure { err ->
-                _events.tryEmit(UiEvent.ShowMessage(err.message ?: "清除通行证凭证失败"))
-            }
+                .onFailure { err ->
+                    _events.tryEmit(UiEvent.ShowMessage(err.message ?: "清除通行证凭证失败"))
+                }
+        }
     }
 
     // =========================================================================
@@ -1234,12 +1253,14 @@ class MainViewModel(
             pausedDailyNoteForGeetest = null
             pendingDailyNoteBatchQueue = emptyList()
             val key = dailyNoteKey(pausedDailyNote.session.sessionKey, pausedDailyNote.role.roleKey)
-            dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (
-                key to RoleDailyNoteState.Error(
-                    message = "已取消安全验证，点击右上角刷新可重新验证",
-                    previous = pausedDailyNote.previous
+            dailyNotesByKeyFlow.update { current ->
+                current + (
+                    key to RoleDailyNoteState.Error(
+                        message = "已取消安全验证，点击右上角刷新可重新验证",
+                        previous = pausedDailyNote.previous
+                    )
                 )
-            )
+            }
             return
         }
 
@@ -1316,17 +1337,16 @@ class MainViewModel(
         if (dailyNoteCacheHydrated) return
         val snapshot = dailyNoteCacheStore.loadSnapshot()
         if (snapshot.notesByKey.isNotEmpty()) {
-            val currentMap = dailyNotesByKeyFlow.value
-            val merged = LinkedHashMap(currentMap)
-            var changed = false
-            for ((key, note) in snapshot.notesByKey) {
-                if (key !in merged) {
-                    merged[key] = RoleDailyNoteState.Success(note)
-                    changed = true
+            dailyNotesByKeyFlow.update { currentMap ->
+                val merged = LinkedHashMap(currentMap)
+                var changed = false
+                for ((key, note) in snapshot.notesByKey) {
+                    if (key !in merged) {
+                        merged[key] = RoleDailyNoteState.Success(note)
+                        changed = true
+                    }
                 }
-            }
-            if (changed) {
-                dailyNotesByKeyFlow.value = merged
+                if (changed) merged else currentMap
             }
         }
         dailyNoteCacheHydrated = true
@@ -1348,7 +1368,9 @@ class MainViewModel(
             }
         }
         if (notes.isNotEmpty()) {
-            dailyNoteCacheStore.persistCurrentState(notes)
+            viewModelScope.launch(Dispatchers.IO) {
+                dailyNoteCacheStore.persistCurrentState(notes)
+            }
         }
     }
 
@@ -1466,7 +1488,7 @@ class MainViewModel(
             is RoleDailyNoteState.Error -> prevState.previous
             else -> null
         }
-        dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (key to RoleDailyNoteState.Loading(previous))
+        dailyNotesByKeyFlow.update { it + (key to RoleDailyNoteState.Loading(previous)) }
 
         val allowWidgetFallback = session.boundRoles.count { it.gameType == role.gameType } == 1
         var pausedForGeetest = false
@@ -1487,7 +1509,7 @@ class MainViewModel(
                 note = outcome.note,
                 markAutoQueryTimestamp = true
             )
-            dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (key to RoleDailyNoteState.Success(outcome.note))
+            dailyNotesByKeyFlow.update { it + (key to RoleDailyNoteState.Success(outcome.note)) }
         }.onFailure { err ->
             if (err is CancellationException) throw err
             if (err is DailyNoteNeedGeetestException && pendingGeetestChallengeFlow.value == null) {
@@ -1515,12 +1537,14 @@ class MainViewModel(
                 // Keep card in Loading state while Geetest dialog is open instead of flashing red Error
                 return@onFailure
             }
-            dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (
-                key to RoleDailyNoteState.Error(
-                    message = err.message ?: "获取实时便笺失败，请稍后重试",
-                    previous = previous
+            dailyNotesByKeyFlow.update { current ->
+                current + (
+                    key to RoleDailyNoteState.Error(
+                        message = err.message ?: "获取实时便笺失败，请稍后重试",
+                        previous = previous
+                    )
                 )
-            )
+            }
         }
         return pausedForGeetest
     }
@@ -1773,20 +1797,6 @@ class MainViewModel(
     // Existing App Actions (Icons, Filters, URL Sync, UIGF Import/Export)
     // =========================================================================
 
-    fun resolveIconUrl(
-        game: GameType,
-        itemId: String,
-        itemName: String,
-        itemType: String,
-        catalog: IconCatalogSnapshot = uiState.value.iconCatalog
-    ): String? = iconRepository.resolveIconUrl(
-        game = game,
-        itemId = itemId,
-        itemName = itemName,
-        itemType = itemType,
-        snapshot = catalog
-    )
-
     fun refreshIconCatalog() {
         viewModelScope.launch {
             iconRepository.ensureLoaded(forceRefresh = true)
@@ -1975,24 +1985,30 @@ class MainViewModel(
     }
 
     fun importUigfJson(rawJson: String) {
+        if (isImportingFlow.value) return
         viewModelScope.launch {
-            repository.importFromUigfJson(rawJson)
-                .onSuccess { summary ->
-                    if (summary.firstImportedGame != null && summary.firstImportedUid != null) {
-                        persistActiveSelection(summary.firstImportedGame, summary.firstImportedUid)
-                    }
-                    val gamesText = summary.affectedGames.joinToString(" / ") { it.shortName }
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            "UIGF 导入成功！共导入 ${summary.totalAccounts} 个账号、${summary.totalRecords} 条记录（$gamesText）"
+            isImportingFlow.value = true
+            try {
+                repository.importFromUigfJson(rawJson)
+                    .onSuccess { summary ->
+                        if (summary.firstImportedGame != null && summary.firstImportedUid != null) {
+                            persistActiveSelection(summary.firstImportedGame, summary.firstImportedUid)
+                        }
+                        val gamesText = summary.affectedGames.joinToString(" / ") { it.shortName }
+                        _events.tryEmit(
+                            UiEvent.ShowMessage(
+                                "UIGF 导入成功！共导入 ${summary.totalAccounts} 个账号、${summary.totalRecords} 条记录（$gamesText）"
+                            )
                         )
-                    )
-                }
-                .onFailure { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage("导入失败：${err.message ?: "JSON 解析出错"}")
-                    )
-                }
+                    }
+                    .onFailure { err ->
+                        _events.tryEmit(
+                            UiEvent.ShowMessage("导入失败：${err.message ?: "JSON 解析出错"}")
+                        )
+                    }
+            } finally {
+                isImportingFlow.value = false
+            }
         }
     }
 
@@ -2061,6 +2077,7 @@ class MainViewModel(
         val previewError: String?,
         val fullSyncMode: Boolean,
         val isSyncing: Boolean,
+        val isImporting: Boolean,
         val syncProgress: FetchProgress?,
         val uigfExportVersion: UigfExportVersion,
         val iconCatalog: IconCatalogSnapshot,

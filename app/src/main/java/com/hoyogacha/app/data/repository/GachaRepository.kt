@@ -73,15 +73,11 @@ class GachaRepository(
             timezoneOffset = existingAccount?.timezoneOffset ?: 8
         )
 
-        dao.upsertAccount(updatedAccount)
-        dao.replaceZzzOfficialData(
-            uid = cleanUid,
+        dao.saveZzzOfficialAccountAndData(
+            account = updatedAccount,
             summaries = summaries,
-            records = sRankRecords
-        )
-        dao.purgeDemoAccountsForGame(
-            GameType.ZZZ.code,
-            "${GachaAccountEntity.DEMO_NICKNAME_PREFIX}%"
+            records = sRankRecords,
+            demoPrefix = "${GachaAccountEntity.DEMO_NICKNAME_PREFIX}%"
         )
     }
 
@@ -161,15 +157,10 @@ class GachaRepository(
             timezoneOffset = GachaUrlParser.inferTimezoneOffset(fetchResult.region, parsedUrl.isOverseas)
         )
 
-        dao.upsertAccount(updatedAccount)
-        if (fetchResult.records.isNotEmpty()) {
-            dao.upsertRecords(fetchResult.records)
-        }
-
-        // Automatically remove demo account for this game once real data exists
-        dao.purgeDemoAccountsForGame(
-            fetchResult.game.code,
-            "${GachaAccountEntity.DEMO_NICKNAME_PREFIX}%"
+        dao.saveSyncBatch(
+            account = updatedAccount,
+            records = fetchResult.records,
+            demoPrefix = "${GachaAccountEntity.DEMO_NICKNAME_PREFIX}%"
         )
 
         val afterCount = dao.getRecordCount(fetchResult.game.code, fetchResult.uid)
@@ -233,10 +224,11 @@ class GachaRepository(
         withContext(Dispatchers.IO) {
             runCatching {
                 val bundles = UigfV4Codec.importFromJson(rawJson).getOrThrow()
-                var totalRecords = 0
                 val affectedGames = LinkedHashSet<GameType>()
                 var firstGame: GameType? = null
                 var firstUid: String? = null
+                val mergedAccounts = ArrayList<GachaAccountEntity>(bundles.size)
+                val normalizedRecords = ArrayList<GachaRecordEntity>()
 
                 for (bundle in bundles) {
                     val game = GameType.fromCode(bundle.account.gameCode)
@@ -255,22 +247,22 @@ class GachaRepository(
                         region = existing?.region.orEmpty(),
                         lastUrl = ""
                     )
-                    dao.upsertAccount(mergedAccount)
+                    mergedAccounts.add(mergedAccount)
                     if (bundle.records.isNotEmpty()) {
-                        dao.upsertRecords(bundle.records.map { it.copy(gameCode = game.code) })
-                        totalRecords += bundle.records.size
+                        bundle.records.mapTo(normalizedRecords) { it.copy(gameCode = game.code) }
                     }
                 }
 
-                // Purge demo accounts for every game that received imported real data
-                val demoPattern = "${GachaAccountEntity.DEMO_NICKNAME_PREFIX}%"
-                for (game in affectedGames) {
-                    dao.purgeDemoAccountsForGame(game.code, demoPattern)
-                }
+                dao.saveImportedBatch(
+                    accounts = mergedAccounts,
+                    records = normalizedRecords,
+                    affectedGameCodes = affectedGames.mapTo(LinkedHashSet()) { it.code },
+                    demoPrefix = "${GachaAccountEntity.DEMO_NICKNAME_PREFIX}%"
+                )
 
                 ImportResultSummary(
                     totalAccounts = bundles.map { it.account.gameCode to it.account.uid }.distinct().size,
-                    totalRecords = totalRecords,
+                    totalRecords = normalizedRecords.size,
                     affectedGames = affectedGames,
                     firstImportedGame = firstGame,
                     firstImportedUid = firstUid

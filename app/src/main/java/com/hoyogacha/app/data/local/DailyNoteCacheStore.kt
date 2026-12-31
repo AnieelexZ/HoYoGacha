@@ -1,7 +1,6 @@
 package com.hoyogacha.app.data.local
 
 import android.content.Context
-import android.content.SharedPreferences
 import com.hoyogacha.app.model.DailyNoteItemTone
 import com.hoyogacha.app.model.DailyNoteMetricRow
 import com.hoyogacha.app.model.GameType
@@ -9,22 +8,6 @@ import com.hoyogacha.app.model.RoleDailyNote
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-
-private class DailyNoteSharedPrefsAdapter(
-    private val prefs: SharedPreferences
-) : KeyValuePrefs {
-    override fun getString(key: String): String? = prefs.getString(key, null)
-
-    override fun putString(key: String, value: String?) {
-        val editor = prefs.edit()
-        if (value == null) {
-            editor.remove(key)
-        } else {
-            editor.putString(key, value)
-        }
-        editor.apply()
-    }
-}
 
 data class LoadedDailyNoteCache(
     val notesByKey: Map<String, RoleDailyNote> = emptyMap(),
@@ -71,7 +54,7 @@ class DailyNoteCacheStore(
     private val storage: KeyValuePrefs
 ) {
     constructor(context: Context) : this(
-        DailyNoteSharedPrefsAdapter(
+        SharedPreferencesKeyValuePrefs(
             context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         )
     )

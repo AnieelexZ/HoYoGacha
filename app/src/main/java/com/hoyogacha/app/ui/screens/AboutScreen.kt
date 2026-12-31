@@ -127,7 +127,12 @@ fun AboutScreen(
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
                     title = "导入 UIGF / SRGF JSON 文件",
-                    summary = "支持 UIGF v4.2（含千星奇域）/ v4.1 / v4.0、v2.x/v3.0 与 SRGF v1.0",
+                    summary = if (uiState.isImporting) {
+                        "正在解析并导入抽卡记录，请稍候..."
+                    } else {
+                        "支持 UIGF v4.2（含千星奇域）/ v4.1 / v4.0、v2.x/v3.0 与 SRGF v1.0"
+                    },
+                    enabled = !uiState.isImporting,
                     onClick = onRequestImportJson
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))

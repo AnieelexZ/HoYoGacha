@@ -1,29 +1,12 @@
 package com.hoyogacha.app.data.local
 
 import android.content.Context
-import android.content.SharedPreferences
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
-private class CheckInSharedPrefsAdapter(
-    private val prefs: SharedPreferences
-) : KeyValuePrefs {
-    override fun getString(key: String): String? = prefs.getString(key, null)
-
-    override fun putString(key: String, value: String?) {
-        val editor = prefs.edit()
-        if (value == null) {
-            editor.remove(key)
-        } else {
-            editor.putString(key, value)
-        }
-        editor.apply()
-    }
-}
 
 @Serializable
 data class CachedSignedItem(
@@ -47,7 +30,7 @@ class CheckInCacheStore(
     private val storage: KeyValuePrefs
 ) {
     constructor(context: Context) : this(
-        CheckInSharedPrefsAdapter(
+        SharedPreferencesKeyValuePrefs(
             context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         )
     )

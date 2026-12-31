@@ -158,6 +158,53 @@ interface GachaDao {
     suspend fun upsertZzzOfficialSRankRecords(records: List<ZzzOfficialSRankRecordEntity>)
 
     @Transaction
+    suspend fun saveSyncBatch(
+        account: GachaAccountEntity,
+        records: List<GachaRecordEntity>,
+        demoPrefix: String
+    ) {
+        upsertAccount(account)
+        if (records.isNotEmpty()) {
+            upsertRecords(records)
+        }
+        purgeDemoAccountsForGame(account.gameCode, demoPrefix)
+    }
+
+    @Transaction
+    suspend fun saveImportedBatch(
+        accounts: List<GachaAccountEntity>,
+        records: List<GachaRecordEntity>,
+        affectedGameCodes: Set<String>,
+        demoPrefix: String
+    ) {
+        for (account in accounts) {
+            upsertAccount(account)
+        }
+        if (records.isNotEmpty()) {
+            upsertRecords(records)
+        }
+        for (gameCode in affectedGameCodes) {
+            purgeDemoAccountsForGame(gameCode, demoPrefix)
+        }
+    }
+
+    @Transaction
+    suspend fun saveZzzOfficialAccountAndData(
+        account: GachaAccountEntity,
+        summaries: List<ZzzOfficialBannerSummaryEntity>,
+        records: List<ZzzOfficialSRankRecordEntity>,
+        demoPrefix: String
+    ) {
+        upsertAccount(account)
+        replaceZzzOfficialData(
+            uid = account.uid,
+            summaries = summaries,
+            records = records
+        )
+        purgeDemoAccountsForGame(account.gameCode, demoPrefix)
+    }
+
+    @Transaction
     suspend fun replaceZzzOfficialData(
         uid: String,
         summaries: List<ZzzOfficialBannerSummaryEntity>,

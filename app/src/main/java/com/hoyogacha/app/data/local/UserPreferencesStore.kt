@@ -9,7 +9,7 @@ interface KeyValuePrefs {
     fun putString(key: String, value: String?)
 }
 
-private class SharedPreferencesKeyValuePrefs(
+internal class SharedPreferencesKeyValuePrefs(
     private val prefs: SharedPreferences
 ) : KeyValuePrefs {
     override fun getString(key: String): String? = prefs.getString(key, null)
