@@ -1,9 +1,13 @@
 package com.hoyogacha.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,19 +66,27 @@ import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.ui.GameUiSlice
 import com.hoyogacha.app.ui.MainUiState
 import com.hoyogacha.app.ui.RecordDisplayItem
+import com.hoyogacha.app.ui.components.AppMotionSpecs
 import com.hoyogacha.app.ui.components.HighRankHorizontalStrip
 import com.hoyogacha.app.ui.components.HyperPillChip
 import com.hoyogacha.app.ui.components.ItemAvatar
 import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.components.PityHistoryBarChart
 import com.hoyogacha.app.ui.components.PityProgressBar
+import com.hoyogacha.app.ui.components.PressStyle
 import com.hoyogacha.app.ui.components.RarityDonutChart
+import com.hoyogacha.app.ui.components.SpringValue
 import com.hoyogacha.app.ui.components.blockParentHorizontalSwipe
 import com.hoyogacha.app.ui.components.consumeHorizontalNestedScroll
+import com.hoyogacha.app.ui.components.folmePress
+import com.hoyogacha.app.ui.components.rememberAnimatorDurationScale
 import com.hoyogacha.app.ui.components.rememberAppHaptics
+import com.hoyogacha.app.ui.components.runMotionFrames
+import com.hoyogacha.app.ui.components.scrollBoundaryHaptics
 import com.hoyogacha.app.ui.theme.GachaColors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -93,9 +105,7 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -136,7 +146,6 @@ fun OverviewScreen(
     val gameLabels = remember { GameType.entries.map { it.shortName } }
     val selectedGameIndex = GameType.entries.indexOf(game).coerceAtLeast(0)
     val subTabs = remember { listOf("统计分析", "抽卡明细") }
-
     val subTabByGame = remember { mutableStateMapOf<GameType, Int>() }
     val subTabIndex = subTabByGame[game] ?: 0
     var selectedBannerCode by rememberSaveable(game.code) { mutableStateOf<String?>(null) }
@@ -175,13 +184,30 @@ fun OverviewScreen(
     val captureController = remember { SnapshotCaptureController() }
     var captureTick by remember { mutableIntStateOf(0) }
     var viewportWidthPx by remember { mutableFloatStateOf(0f) }
-    val slideAnim = remember { Animatable(0f) }
+    val slideSpring = remember { SpringValue(0f) }
+    var slideOffsetPx by remember { mutableFloatStateOf(0f) }
+    val slideKick = remember { Channel<Unit>(Channel.CONFLATED) }
+    val durationScale = rememberAnimatorDurationScale()
     var activeSlideScope by remember { mutableStateOf(SlideScope.NONE) }
     var activeSlideDir by remember { mutableFloatStateOf(1f) }
     var hasOutgoingSnapshot by remember { mutableStateOf(false) }
     var outgoingClipTopPx by remember { mutableFloatStateOf(0f) }
     var transitionJob by remember { mutableStateOf<Job?>(null) }
     var transitionToken by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(slideSpring, durationScale) {
+        do {
+            runMotionFrames(durationScale, { slideSpring.running }) { dt ->
+                slideSpring.step(dt)
+                slideOffsetPx = slideSpring.value
+            }
+            if (!slideSpring.running) {
+                slideOffsetPx = 0f
+                hasOutgoingSnapshot = false
+                activeSlideScope = SlideScope.NONE
+            }
+        } while (slideKick.receiveCatching().isSuccess)
+    }
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
@@ -211,38 +237,41 @@ fun OverviewScreen(
         captureController.pendingDeferred = null
         val token = ++transitionToken
         transitionJob = coroutineScope.launch {
-            try {
-                val widthPx = viewportWidthPx
-                val canCapture = captureOutgoing && widthPx > 0f && activeSlideScope == SlideScope.NONE
-                if (canCapture) {
-                    val deferred = CompletableDeferred<Unit>()
-                    captureController.pendingDeferred = deferred
-                    captureTick += 1
-                    withTimeoutOrNull(64L) { deferred.await() }
-                }
-                if (transitionToken != token) return@launch
+            val widthPx = viewportWidthPx
+            val wasIdle = activeSlideScope == SlideScope.NONE
+            val canCapture = captureOutgoing && widthPx > 0f && wasIdle
+            if (canCapture) {
+                val deferred = CompletableDeferred<Unit>()
+                captureController.pendingDeferred = deferred
+                captureTick += 1
+                withTimeoutOrNull(64L) { deferred.await() }
+            }
+            if (transitionToken != token) return@launch
 
-                hasOutgoingSnapshot = canCapture
-                outgoingClipTopPx = clipTopPx
-                activeSlideDir = dir
-                activeSlideScope = scope
+            hasOutgoingSnapshot = canCapture
+            outgoingClipTopPx = clipTopPx
+            activeSlideDir = dir
+            activeSlideScope = scope
 
-                if (widthPx > 0f) {
-                    slideAnim.snapTo(dir * widthPx)
-                }
-                applyState()
-                if (widthPx > 0f) {
-                    slideAnim.animateTo(
-                        targetValue = 0f,
-                        animationSpec = PagerNavigationSpringSpec
+            if (widthPx > 0f) {
+                if (wasIdle) {
+                    slideSpring.snapTo(dir * widthPx)
+                } else {
+                    slideSpring.shiftValuePreservingVelocity(
+                        (slideSpring.value + dir * widthPx).coerceIn(-widthPx, widthPx)
                     )
                 }
-            } finally {
-                if (transitionToken == token) {
-                    hasOutgoingSnapshot = false
-                    activeSlideScope = SlideScope.NONE
-                    slideAnim.snapTo(0f)
-                }
+            }
+            applyState()
+            if (widthPx <= 0f || durationScale <= 0f) {
+                slideSpring.snapTo(0f)
+                slideOffsetPx = 0f
+                hasOutgoingSnapshot = false
+                activeSlideScope = SlideScope.NONE
+            } else {
+                slideSpring.retarget(0f, AppMotionSpecs.PageSlide)
+                slideOffsetPx = slideSpring.value
+                slideKick.trySend(Unit)
             }
         }
     }
@@ -263,12 +292,12 @@ fun OverviewScreen(
 
     val belowGameBarModifier = Modifier.graphicsLayer {
         if (activeSlideScope == SlideScope.GAME) {
-            translationX = slideAnim.value
+            translationX = slideOffsetPx
         }
     }
     val belowSubTabsModifier = Modifier.graphicsLayer {
         if (activeSlideScope == SlideScope.GAME || activeSlideScope == SlideScope.SUB_TAB) {
-            translationX = slideAnim.value
+            translationX = slideOffsetPx
         }
     }
 
@@ -302,7 +331,7 @@ fun OverviewScreen(
                 } else {
                     drawContent()
                     if (hasOutgoingSnapshot && activeSlideScope != SlideScope.NONE && size.width > 0f) {
-                        val outgoingTx = slideAnim.value - activeSlideDir * size.width
+                        val outgoingTx = slideOffsetPx - activeSlideDir * size.width
                         val clipTop = outgoingClipTopPx.coerceIn(0f, size.height)
                         clipRect(
                             left = 0f,
@@ -329,7 +358,7 @@ fun OverviewScreen(
                         Modifier
                     }
                 )
-                .scrollEndHaptic()
+                .scrollBoundaryHaptics { haptics.tick() }
                 .overScrollVertical(),
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding() + 8.dp,
@@ -802,6 +831,7 @@ private fun RecordsFilterCard(
                         filter.itemTypeFilter != null ||
                         filter.searchQuery.isNotBlank()
                     if (hasFilter) {
+                        val resetInteraction = remember { MutableInteractionSource() }
                         Text(
                             text = "重置",
                             style = MiuixTheme.textStyles.footnote1,
@@ -810,18 +840,21 @@ private fun RecordsFilterCard(
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier
+                                .folmePress(resetInteraction, PressStyle.Card)
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable {
+                                .clickable(interactionSource = resetInteraction, indication = null) {
                                     haptics.tap()
                                     onResetFilters()
                                 }
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
+                    val sortInteraction = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
+                            .folmePress(sortInteraction, PressStyle.Card)
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable {
+                            .clickable(interactionSource = sortInteraction, indication = null) {
                                 haptics.tick()
                                 onToggleSortOrder()
                             }
@@ -1096,15 +1129,17 @@ private fun BannerAnalysisCard(
                     fontWeight = FontWeight.SemiBold
                 )
                 if (banner.totalPulls > 0) {
+                    val inspectInteraction = remember { MutableInteractionSource() }
                     Text(
                         text = "明细",
                         style = MiuixTheme.textStyles.footnote1,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier
+                            .folmePress(inspectInteraction, PressStyle.Card)
                             .clip(RoundedCornerShape(8.dp))
                             .background(MiuixTheme.colorScheme.secondaryContainer)
-                            .clickable {
+                            .clickable(interactionSource = inspectInteraction, indication = null) {
                                 haptics.tap()
                                 onInspectBannerRecords()
                             }
@@ -1201,10 +1236,12 @@ private fun BannerAnalysisCard(
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
+                val chartToggleInteraction = remember { MutableInteractionSource() }
                 Row(
                     modifier = Modifier
+                        .folmePress(chartToggleInteraction, PressStyle.Card)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable {
+                        .clickable(interactionSource = chartToggleInteraction, indication = null) {
                             haptics.tick()
                             expandedChart = !expandedChart
                             if (!expandedChart) showAllChart = false
@@ -1235,7 +1272,13 @@ private fun BannerAnalysisCard(
                 softPity = banner.softPity
             )
 
-            AnimatedVisibility(visible = expandedChart) {
+            AnimatedVisibility(
+                visible = expandedChart,
+                enter = expandVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
+                    fadeIn(animationSpec = AppMotionSpecs.ContentSpring),
+                exit = shrinkVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
+                    fadeOut(animationSpec = AppMotionSpecs.ContentSpring)
+            ) {
                 val shownPulls = remember(newestFirstPulls, showAllChart) {
                     if (showAllChart) newestFirstPulls else newestFirstPulls.take(10)
                 }

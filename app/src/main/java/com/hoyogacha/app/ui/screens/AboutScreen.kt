@@ -31,6 +31,7 @@ import com.hoyogacha.app.data.remote.AppUpdateState
 import com.hoyogacha.app.domain.UigfExportVersion
 import com.hoyogacha.app.ui.MainUiState
 import com.hoyogacha.app.ui.components.rememberAppHaptics
+import com.hoyogacha.app.ui.components.scrollBoundaryHaptics
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -44,7 +45,6 @@ import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import java.util.Locale
 
 @Composable
@@ -95,7 +95,7 @@ fun AboutScreen(
                     Modifier
                 }
             )
-            .scrollEndHaptic()
+            .scrollBoundaryHaptics { haptics.tick() }
             .overScrollVertical(),
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding() + 10.dp,

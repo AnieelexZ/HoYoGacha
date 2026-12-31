@@ -3,6 +3,7 @@ package com.hoyogacha.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,8 +64,11 @@ import com.hoyogacha.app.ui.MainUiState
 import com.hoyogacha.app.ui.components.AppIcons
 import com.hoyogacha.app.ui.components.HyperPillChip
 import com.hoyogacha.app.ui.components.MiniBadge
+import com.hoyogacha.app.ui.components.PressStyle
 import com.hoyogacha.app.ui.components.consumeHorizontalNestedScroll
+import com.hoyogacha.app.ui.components.folmePress
 import com.hoyogacha.app.ui.components.rememberAppHaptics
+import com.hoyogacha.app.ui.components.scrollBoundaryHaptics
 import com.hoyogacha.app.ui.theme.GachaColors
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
@@ -83,7 +87,6 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -170,7 +173,7 @@ fun ProfileScreen(
                     Modifier
                 }
             )
-            .scrollEndHaptic()
+            .scrollBoundaryHaptics { haptics.tick() }
             .overScrollVertical(),
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding() + 10.dp,
@@ -836,6 +839,7 @@ private fun AccountManageCard(
     onDelete: () -> Unit
 ) {
     val haptics = rememberAppHaptics()
+    val interaction = remember { MutableInteractionSource() }
     val game = GameType.fromCode(account.gameCode)
     val syncTimeText = remember(account.lastSyncTime) {
         if (account.lastSyncTime > 0L) {
@@ -848,7 +852,8 @@ private fun AccountManageCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable {
+            .folmePress(interaction, PressStyle.Card)
+            .clickable(interactionSource = interaction, indication = null) {
                 haptics.tap()
                 onSelect()
             },

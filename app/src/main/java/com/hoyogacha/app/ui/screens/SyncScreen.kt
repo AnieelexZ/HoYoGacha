@@ -51,6 +51,7 @@ import com.hoyogacha.app.ui.components.CloudGameWebViewDialog
 import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.components.QrCodeTools
 import com.hoyogacha.app.ui.components.rememberAppHaptics
+import com.hoyogacha.app.ui.components.scrollBoundaryHaptics
 import com.hoyogacha.app.ui.theme.GachaColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,7 +75,6 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 private const val SYNC_PASSPORT_HEADER_ITEMS = 2 // passport_section_title + passport_login_card
 private const val SYNC_CLOUD_SECTION_ITEMS = 2   // cloud_section_title + cloud_game_card
@@ -159,7 +159,7 @@ fun SyncScreen(
                     Modifier
                 }
             )
-            .scrollEndHaptic()
+            .scrollBoundaryHaptics { haptics.tick() }
             .overScrollVertical(),
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding() + 10.dp,

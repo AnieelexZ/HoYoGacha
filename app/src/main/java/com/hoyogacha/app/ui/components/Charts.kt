@@ -1,10 +1,10 @@
 package com.hoyogacha.app.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +49,7 @@ fun HyperPillChip(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberAppHaptics()
+    val interaction = remember { MutableInteractionSource() }
     val bgColor = if (selected) {
         MiuixTheme.colorScheme.primary
     } else {
@@ -61,9 +63,10 @@ fun HyperPillChip(
 
     Box(
         modifier = modifier
+            .folmePress(interaction, PressStyle.Card)
             .clip(RoundedCornerShape(50))
             .background(bgColor)
-            .clickable {
+            .clickable(interactionSource = interaction, indication = null) {
                 haptics.tick()
                 onClick()
             }
@@ -273,7 +276,7 @@ fun PityProgressBar(
     val rawRatio = (currentPity.toFloat() / safeMax.toFloat()).coerceIn(0f, 1f)
     val animRatio by animateFloatAsState(
         targetValue = rawRatio,
-        animationSpec = tween(durationMillis = 500),
+        animationSpec = AppMotionSpecs.ContentSpring,
         label = "pity_progress"
     )
     val softRatio = (softPity.toFloat() / safeMax.toFloat()).coerceIn(0f, 1f)

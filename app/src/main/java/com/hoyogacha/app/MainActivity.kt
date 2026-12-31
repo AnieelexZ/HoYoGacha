@@ -25,6 +25,7 @@ import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import com.hoyogacha.app.ui.components.AppIcons
 import com.hoyogacha.app.ui.components.GeetestVerifyWebViewDialog
+import com.hoyogacha.app.ui.components.StartupReveal
 import com.hoyogacha.app.ui.components.rememberAppHaptics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -447,179 +448,181 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
             backgroundColor = MiuixTheme.colorScheme.surface
         )
 
-        Scaffold(
-            topBar = {
-                GlassTopAppBar(
-                    title = currentTab.pageTitle,
-                    expandable = true,
-                    backdrop = backdrop,
-                    scrollBehavior = activeScrollBehavior,
-                    progressiveBlur = true
-                )
-            },
-            snackbarHost = {
-                SnackbarHost(state = snackbarHostState)
-            },
-            bottomBar = {
-                if (useFloatingNavigationBar) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.BottomCenter
-                    ) {
-                        GlassNavigationBar(
-                            items = navItems,
-                            selectedIndex = pagerState.targetPage,
-                            onSelect = ::handleDockSelect,
-                            backdrop = backdrop,
-                            modifier = Modifier.widthIn(max = 336.dp)
-                        )
-                    }
-                } else {
-                    val surfaceColor = MiuixTheme.colorScheme.surface
-                    NavigationBar(
-                        color = if (dockedBarBlurSupported) Color.Transparent else surfaceColor,
-                        showDivider = true,
-                        defaultWindowInsetsPadding = true,
-                        mode = NavigationBarDisplayMode.IconAndText,
-                        modifier = if (dockedBarBlurSupported) {
-                            Modifier.textureBlur(
+        StartupReveal {
+            Scaffold(
+                topBar = {
+                    GlassTopAppBar(
+                        title = currentTab.pageTitle,
+                        expandable = true,
+                        backdrop = backdrop,
+                        scrollBehavior = activeScrollBehavior,
+                        progressiveBlur = true
+                    )
+                },
+                snackbarHost = {
+                    SnackbarHost(state = snackbarHostState)
+                },
+                bottomBar = {
+                    if (useFloatingNavigationBar) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            GlassNavigationBar(
+                                items = navItems,
+                                selectedIndex = pagerState.targetPage,
+                                onSelect = ::handleDockSelect,
                                 backdrop = backdrop,
-                                shape = RectangleShape,
-                                colors = BlurDefaults.blurColors(
-                                    blendColors = listOf(
-                                        BlendColorEntry(
-                                            color = surfaceColor.copy(alpha = 0.8f),
-                                            mode = BlurBlendMode.SrcOver
+                                modifier = Modifier.widthIn(max = 336.dp)
+                            )
+                        }
+                    } else {
+                        val surfaceColor = MiuixTheme.colorScheme.surface
+                        NavigationBar(
+                            color = if (dockedBarBlurSupported) Color.Transparent else surfaceColor,
+                            showDivider = true,
+                            defaultWindowInsetsPadding = true,
+                            mode = NavigationBarDisplayMode.IconAndText,
+                            modifier = if (dockedBarBlurSupported) {
+                                Modifier.textureBlur(
+                                    backdrop = backdrop,
+                                    shape = RectangleShape,
+                                    colors = BlurDefaults.blurColors(
+                                        blendColors = listOf(
+                                            BlendColorEntry(
+                                                color = surfaceColor.copy(alpha = 0.8f),
+                                                mode = BlurBlendMode.SrcOver
+                                            )
                                         )
                                     )
                                 )
-                            )
-                        } else {
-                            Modifier
-                        }
-                    ) {
-                        AppTab.entries.forEachIndexed { idx, tab ->
-                            NavigationBarItem(
-                                selected = pagerState.targetPage == idx,
-                                onClick = { handleDockSelect(idx) },
-                                icon = tab.icon,
-                                label = tab.label
-                            )
+                            } else {
+                                Modifier
+                            }
+                        ) {
+                            AppTab.entries.forEachIndexed { idx, tab ->
+                                NavigationBarItem(
+                                    selected = pagerState.targetPage == idx,
+                                    onClick = { handleDockSelect(idx) },
+                                    icon = tab.icon,
+                                    label = tab.label
+                                )
+                            }
                         }
                     }
                 }
-            }
-        ) { innerPadding ->
-            // Horizontal swipe across Overview / Sync / Profile / About is exclusively bound to the bottom Dock
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = if (warmOffscreenTabs) 1 else 0,
-                userScrollEnabled = true,
-                flingBehavior = dockFlingBehavior,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(backdrop)
-            ) { page ->
-                when (AppTab.entries[page]) {
-                    AppTab.OVERVIEW -> OverviewScreen(
-                        uiState = uiState,
-                        backdrop = backdrop,
-                        contentPadding = innerPadding,
-                        scrollBehavior = overviewScrollBehavior,
-                        scrollToTopTrigger = overviewScrollToTopTrigger,
-                        backToAnalyticsTrigger = overviewBackToAnalyticsTrigger,
-                        onSubTabIndexChange = { overviewSubTabIndex = it },
-                        onRecordsTabVisited = viewModel::markRecordsTabVisited,
-                        onSelectGame = viewModel::selectGame,
-                        onSelectAccount = viewModel::selectAccount,
-                        onSearchQueryChange = viewModel::updateSearchQuery,
-                        onBannerFilterChange = viewModel::updateBannerFilter,
-                        onRankFilterChange = viewModel::updateRankFilter,
-                        onItemTypeFilterChange = viewModel::updateItemTypeFilter,
-                        onToggleSortOrder = viewModel::toggleSortOrder,
-                        onResetFilters = viewModel::resetFilters,
-                        onNavigateToSync = { animateDockTo(AppTab.SYNC.ordinal) },
-                        onLoadDemoData = viewModel::loadDemoData
-                    )
+            ) { innerPadding ->
+                // Horizontal swipe across Overview / Sync / Profile / About is exclusively bound to the bottom Dock
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = if (warmOffscreenTabs) 1 else 0,
+                    userScrollEnabled = true,
+                    flingBehavior = dockFlingBehavior,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(backdrop)
+                ) { page ->
+                    when (AppTab.entries[page]) {
+                        AppTab.OVERVIEW -> OverviewScreen(
+                            uiState = uiState,
+                            backdrop = backdrop,
+                            contentPadding = innerPadding,
+                            scrollBehavior = overviewScrollBehavior,
+                            scrollToTopTrigger = overviewScrollToTopTrigger,
+                            backToAnalyticsTrigger = overviewBackToAnalyticsTrigger,
+                            onSubTabIndexChange = { overviewSubTabIndex = it },
+                            onRecordsTabVisited = viewModel::markRecordsTabVisited,
+                            onSelectGame = viewModel::selectGame,
+                            onSelectAccount = viewModel::selectAccount,
+                            onSearchQueryChange = viewModel::updateSearchQuery,
+                            onBannerFilterChange = viewModel::updateBannerFilter,
+                            onRankFilterChange = viewModel::updateRankFilter,
+                            onItemTypeFilterChange = viewModel::updateItemTypeFilter,
+                            onToggleSortOrder = viewModel::toggleSortOrder,
+                            onResetFilters = viewModel::resetFilters,
+                            onNavigateToSync = { animateDockTo(AppTab.SYNC.ordinal) },
+                            onLoadDemoData = viewModel::loadDemoData
+                        )
 
-                    AppTab.SYNC -> SyncScreen(
-                        uiState = uiState,
-                        backdrop = backdrop,
-                        contentPadding = innerPadding,
-                        listState = syncListState,
-                        scrollBehavior = syncScrollBehavior,
-                        onStartCnQrLogin = viewModel::startCnQrLogin,
-                        onCancelQrLogin = viewModel::cancelQrLogin,
-                        onRefreshPassportRoles = viewModel::refreshPassportRoles,
-                        onRemovePassportSession = viewModel::removePassportSession,
-                        onRemoveBoundRole = viewModel::removeBoundRole,
-                        onSyncBoundRole = viewModel::syncBoundRole,
-                        onSyncAllBoundRoles = viewModel::syncAllBoundRoles,
-                        onStartCloudCapturedSync = viewModel::startSyncFromCapturedCloudUrl,
-                        onNotifyMessage = viewModel::notifyMessage,
-                        onUrlInputChange = viewModel::updateUrlInput,
-                        onFullSyncToggle = viewModel::setFullSyncMode,
-                        onStartSync = viewModel::startSyncFromUrl,
-                        onCancelSync = viewModel::cancelSync
-                    )
+                        AppTab.SYNC -> SyncScreen(
+                            uiState = uiState,
+                            backdrop = backdrop,
+                            contentPadding = innerPadding,
+                            listState = syncListState,
+                            scrollBehavior = syncScrollBehavior,
+                            onStartCnQrLogin = viewModel::startCnQrLogin,
+                            onCancelQrLogin = viewModel::cancelQrLogin,
+                            onRefreshPassportRoles = viewModel::refreshPassportRoles,
+                            onRemovePassportSession = viewModel::removePassportSession,
+                            onRemoveBoundRole = viewModel::removeBoundRole,
+                            onSyncBoundRole = viewModel::syncBoundRole,
+                            onSyncAllBoundRoles = viewModel::syncAllBoundRoles,
+                            onStartCloudCapturedSync = viewModel::startSyncFromCapturedCloudUrl,
+                            onNotifyMessage = viewModel::notifyMessage,
+                            onUrlInputChange = viewModel::updateUrlInput,
+                            onFullSyncToggle = viewModel::setFullSyncMode,
+                            onStartSync = viewModel::startSyncFromUrl,
+                            onCancelSync = viewModel::cancelSync
+                        )
 
-                    AppTab.PROFILE -> ProfileScreen(
-                        uiState = uiState,
-                        backdrop = backdrop,
-                        contentPadding = innerPadding,
-                        listState = profileListState,
-                        scrollBehavior = profileScrollBehavior,
-                        onNavigateToSync = { animateDockTo(AppTab.SYNC.ordinal) },
-                        onRunAllCheckIns = viewModel::runAllCheckIns,
-                        onRunGameBenefitSign = viewModel::runSingleGameBenefitSign,
-                        onRefreshAllDailyNotes = viewModel::refreshAllDailyNotes,
-                        onRefreshSingleDailyNote = viewModel::refreshSingleDailyNote,
-                        onSwitchAccount = { game, uid ->
-                            viewModel.selectAccount(game, uid)
-                            animateDockTo(AppTab.OVERVIEW.ordinal)
-                        },
-                        onRenameAccount = viewModel::renameAccount,
-                        onDeleteAccount = viewModel::deleteAccount
-                    )
+                        AppTab.PROFILE -> ProfileScreen(
+                            uiState = uiState,
+                            backdrop = backdrop,
+                            contentPadding = innerPadding,
+                            listState = profileListState,
+                            scrollBehavior = profileScrollBehavior,
+                            onNavigateToSync = { animateDockTo(AppTab.SYNC.ordinal) },
+                            onRunAllCheckIns = viewModel::runAllCheckIns,
+                            onRunGameBenefitSign = viewModel::runSingleGameBenefitSign,
+                            onRefreshAllDailyNotes = viewModel::refreshAllDailyNotes,
+                            onRefreshSingleDailyNote = viewModel::refreshSingleDailyNote,
+                            onSwitchAccount = { game, uid ->
+                                viewModel.selectAccount(game, uid)
+                                animateDockTo(AppTab.OVERVIEW.ordinal)
+                            },
+                            onRenameAccount = viewModel::renameAccount,
+                            onDeleteAccount = viewModel::deleteAccount
+                        )
 
-                    AppTab.ABOUT -> AboutScreen(
-                        uiState = uiState,
-                        backdrop = backdrop,
-                        contentPadding = innerPadding,
-                        listState = aboutListState,
-                        scrollBehavior = aboutScrollBehavior,
-                        onUigfExportVersionChange = viewModel::setUigfExportVersion,
-                        onRequestImportJson = {
-                            importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                        },
-                        onRequestExportCurrentJson = {
-                            pendingExportAll = false
-                            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                            val uid = uiState.selectedAccount?.uid ?: "account"
-                            val ver = uiState.uigfExportVersion.versionString
-                            exportLauncher.launch("uigf_${ver}_${uiState.selectedGame.code}_${uid}_$stamp.json")
-                        },
-                        onRequestExportAllJson = {
-                            pendingExportAll = true
-                            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                            val ver = uiState.uigfExportVersion.versionString
-                            exportLauncher.launch("uigf_${ver}_all_games_$stamp.json")
-                        },
-                        onRefreshIconCatalog = viewModel::refreshIconCatalog,
-                        onLoadDemoData = viewModel::loadDemoData,
-                        onCheckForUpdate = viewModel::checkForFormalUpdate,
-                        onOpenUpdateDialog = viewModel::openUpdateDialog,
-                        onDismissUpdateDialog = viewModel::dismissUpdateDialog,
-                        onNotifyMessage = viewModel::notifyMessage
-                    )
+                        AppTab.ABOUT -> AboutScreen(
+                            uiState = uiState,
+                            backdrop = backdrop,
+                            contentPadding = innerPadding,
+                            listState = aboutListState,
+                            scrollBehavior = aboutScrollBehavior,
+                            onUigfExportVersionChange = viewModel::setUigfExportVersion,
+                            onRequestImportJson = {
+                                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            onRequestExportCurrentJson = {
+                                pendingExportAll = false
+                                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                                val uid = uiState.selectedAccount?.uid ?: "account"
+                                val ver = uiState.uigfExportVersion.versionString
+                                exportLauncher.launch("uigf_${ver}_${uiState.selectedGame.code}_${uid}_$stamp.json")
+                            },
+                            onRequestExportAllJson = {
+                                pendingExportAll = true
+                                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                                val ver = uiState.uigfExportVersion.versionString
+                                exportLauncher.launch("uigf_${ver}_all_games_$stamp.json")
+                            },
+                            onRefreshIconCatalog = viewModel::refreshIconCatalog,
+                            onLoadDemoData = viewModel::loadDemoData,
+                            onCheckForUpdate = viewModel::checkForFormalUpdate,
+                            onOpenUpdateDialog = viewModel::openUpdateDialog,
+                            onDismissUpdateDialog = viewModel::dismissUpdateDialog,
+                            onNotifyMessage = viewModel::notifyMessage
+                        )
+                    }
                 }
-            }
 
-            GeetestVerifyWebViewDialog(
-                challenge = uiState.pendingGeetestChallenge,
-                onProofReady = viewModel::submitGeetestProof,
-                onDismiss = viewModel::cancelGeetestChallenge
-            )
+                GeetestVerifyWebViewDialog(
+                    challenge = uiState.pendingGeetestChallenge,
+                    onProofReady = viewModel::submitGeetestProof,
+                    onDismiss = viewModel::cancelGeetestChallenge
+                )
+            }
         }
     }
 }
