@@ -22,9 +22,13 @@ data class GachaAccountEntity(
         get() = if (nickname.isNotBlank()) "$nickname ($uid)" else "UID $uid"
 
     val isDemoAccount: Boolean
-        get() = nickname.startsWith(DEMO_NICKNAME_PREFIX)
+        get() = uid in DEMO_UIDS && nickname.startsWith(DEMO_NICKNAME_PREFIX)
 
     companion object {
         const val DEMO_NICKNAME_PREFIX = "演示账号"
+        const val DEMO_GENSHIN_UID = "100088888"
+        const val DEMO_HSR_UID = "100066666"
+        const val DEMO_ZZZ_UID = "100099999"
+        val DEMO_UIDS: Set<String> = setOf(DEMO_GENSHIN_UID, DEMO_HSR_UID, DEMO_ZZZ_UID)
     }
 }

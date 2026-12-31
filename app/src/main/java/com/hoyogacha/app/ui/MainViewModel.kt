@@ -26,6 +26,7 @@ import com.hoyogacha.app.data.remote.GachaUrlParser
 import com.hoyogacha.app.data.remote.GameSignOutcome
 import com.hoyogacha.app.data.remote.IconCatalogSnapshot
 import com.hoyogacha.app.data.remote.ItemIconRepository
+import com.hoyogacha.app.data.remote.PassportApiException
 import com.hoyogacha.app.data.remote.PassportRemoteClient
 import com.hoyogacha.app.data.remote.QrLoginTicket
 import com.hoyogacha.app.data.remote.QrPollState
@@ -44,6 +45,7 @@ import com.hoyogacha.app.model.GeetestProof
 import com.hoyogacha.app.model.ParsedGachaUrl
 import com.hoyogacha.app.model.RoleDailyNote
 import com.hoyogacha.app.model.RoleDailyNoteState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -86,6 +88,7 @@ data class RecordDisplayItem(
 @Immutable
 data class GameUiSlice(
     val game: GameType,
+    val isLoaded: Boolean = false,
     val accounts: List<GachaAccountEntity> = emptyList(),
     val selectedAccount: GachaAccountEntity? = null,
     val overviewStats: AccountOverviewStats = AccountOverviewStats.EMPTY,
@@ -203,6 +206,7 @@ class MainViewModel(
     private var checkInJob: Job? = null
     private var pendingBatchQueue: List<CheckInTarget> = emptyList()
     private var pausedTargetForGeetest: CheckInTarget? = null
+    private var pendingDailyNoteBatchQueue: List<Pair<SavedPassportSession, BoundGameRole>> = emptyList()
     private var pausedDailyNoteForGeetest: PausedDailyNoteVerify? = null
     private var lastCheckInInfoQueryDateKey: String = ""
 
@@ -467,6 +471,7 @@ class MainViewModel(
             val filter = values[5] as RecordsFilterState
             GameUiSlice(
                 game = game,
+                isLoaded = true,
                 accounts = accounts,
                 selectedAccount = activeAccount,
                 overviewStats = statsWithIcons,
@@ -642,10 +647,12 @@ class MainViewModel(
     }
 
     private suspend fun pollQrLoop(qrTicket: QrLoginTicket) {
+        var consecutiveNetworkErrors = 0
         while (viewModelScope.isActive && qrLoginStateFlow.value.visible) {
             delay(2000L)
             val pollResult = passportRemoteClient.pollCnQrStatus(qrTicket)
             pollResult.onSuccess { state ->
+                consecutiveNetworkErrors = 0
                 when (state) {
                     QrPollState.Waiting -> Unit
                     QrPollState.Scanned -> {
@@ -682,6 +689,12 @@ class MainViewModel(
                     }
                 }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
+                val isTransientNetworkError = err !is PassportApiException
+                if (isTransientNetworkError && consecutiveNetworkErrors < MAX_QR_POLL_NETWORK_RETRIES) {
+                    consecutiveNetworkErrors += 1
+                    return@onFailure
+                }
                 qrLoginStateFlow.value = qrLoginStateFlow.value.copy(
                     errorText = err.message ?: "扫码状态轮询失败"
                 )
@@ -1185,6 +1198,8 @@ class MainViewModel(
         if (pausedDailyNote != null) {
             pendingGeetestChallengeFlow.value = null
             pausedDailyNoteForGeetest = null
+            val remainingBatch = pendingDailyNoteBatchQueue
+            pendingDailyNoteBatchQueue = emptyList()
             viewModelScope.launch(Dispatchers.IO) {
                 val latestSession = passportSessionStore.sessions.value
                     .firstOrNull { it.sessionKey == pausedDailyNote.session.sessionKey }
@@ -1196,6 +1211,10 @@ class MainViewModel(
                     geetestProof = proof,
                     geetestPrompt = pausedDailyNote.prompt
                 )
+                if (remainingBatch.isNotEmpty()) {
+                    delay(500L)
+                    launchDailyNoteBatch(remainingBatch, allowInteractiveVerify = true)
+                }
             }
             return
         }
@@ -1213,6 +1232,7 @@ class MainViewModel(
         if (pausedDailyNote != null) {
             pendingGeetestChallengeFlow.value = null
             pausedDailyNoteForGeetest = null
+            pendingDailyNoteBatchQueue = emptyList()
             val key = dailyNoteKey(pausedDailyNote.session.sessionKey, pausedDailyNote.role.roleKey)
             dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (
                 key to RoleDailyNoteState.Error(
@@ -1381,6 +1401,7 @@ class MainViewModel(
                 _events.tryEmit(UiEvent.ShowMessage("暂无已登录的绑定角色，请先在「同步」页扫码登录"))
                 return@launch
             }
+            pendingDailyNoteBatchQueue = emptyList()
             dailyNoteBatchJob?.cancel()
             launchDailyNoteBatch(targets, allowInteractiveVerify = true)
         }
@@ -1393,15 +1414,20 @@ class MainViewModel(
         dailyNoteBatchJob = viewModelScope.launch(Dispatchers.IO) {
             isRefreshingAllDailyNotesFlow.value = true
             try {
-                targets.forEachIndexed { index, (session, role) ->
+                for (index in targets.indices) {
                     if (!isActive) return@launch
+                    val (session, role) = targets[index]
                     val latestSession = passportSessionStore.sessions.value
                         .firstOrNull { it.sessionKey == session.sessionKey } ?: session
-                    fetchDailyNoteInternal(
+                    val pausedForGeetest = fetchDailyNoteInternal(
                         session = latestSession,
                         role = role,
                         allowInteractiveVerify = allowInteractiveVerify
                     )
+                    if (pausedForGeetest) {
+                        pendingDailyNoteBatchQueue = targets.drop(index + 1)
+                        break
+                    }
                     if (index < targets.lastIndex) {
                         delay(500L)
                     }
@@ -1432,7 +1458,7 @@ class MainViewModel(
         allowInteractiveVerify: Boolean = false,
         geetestProof: GeetestProof? = null,
         geetestPrompt: DailyNoteGeetestPrompt? = null
-    ) {
+    ): Boolean {
         val key = dailyNoteKey(session.sessionKey, role.roleKey)
         val previous = when (val prevState = dailyNotesByKeyFlow.value[key]) {
             is RoleDailyNoteState.Success -> prevState.note
@@ -1443,6 +1469,7 @@ class MainViewModel(
         dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (key to RoleDailyNoteState.Loading(previous))
 
         val allowWidgetFallback = session.boundRoles.count { it.gameType == role.gameType } == 1
+        var pausedForGeetest = false
         dailyNoteRemoteClient.fetchRoleDailyNote(
             session = session,
             role = role,
@@ -1462,6 +1489,7 @@ class MainViewModel(
             )
             dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (key to RoleDailyNoteState.Success(outcome.note))
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             if (err is DailyNoteNeedGeetestException && pendingGeetestChallengeFlow.value == null) {
                 err.prompt.updatedSession?.let {
                     passportSessionStore.upsertSession(it, preserveHiddenRoles = true)
@@ -1483,6 +1511,9 @@ class MainViewModel(
                     gameType = role.gameType,
                     roleKey = role.roleKey
                 )
+                pausedForGeetest = true
+                // Keep card in Loading state while Geetest dialog is open instead of flashing red Error
+                return@onFailure
             }
             dailyNotesByKeyFlow.value = dailyNotesByKeyFlow.value + (
                 key to RoleDailyNoteState.Error(
@@ -1491,6 +1522,7 @@ class MainViewModel(
                 )
             )
         }
+        return pausedForGeetest
     }
 
     private data class PassportRoleSyncOutcome(
@@ -1530,6 +1562,8 @@ class MainViewModel(
             resolvedUid = summary.uid
             detailedNewlyAdded = summary.newlyAddedCount
             detailedTotalStored = summary.totalStoredCount
+        } catch (err: CancellationException) {
+            throw err
         } catch (err: Exception) {
             // For ZZZ, if no detailed records exist in the past 6 months (retcode 0), still attempt Phase 2
             val isZzzEmptyRecent = role.gameType == GameType.ZZZ &&
@@ -1575,6 +1609,7 @@ class MainViewModel(
                     throw detailedSyncError
                 }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 if (detailedSyncError != null) {
                     throw detailedSyncError
                 }
@@ -1604,7 +1639,8 @@ class MainViewModel(
         }
         val fullSync = fullSyncModeFlow.value
 
-        syncJob = viewModelScope.launch {
+        lateinit var currentJob: Job
+        currentJob = viewModelScope.launch {
             isSyncingFlow.value = true
             syncProgressFlow.value = FetchProgress(
                 game = role.gameType,
@@ -1636,15 +1672,21 @@ class MainViewModel(
                     }
                 }
                 _events.tryEmit(UiEvent.ShowMessage(msg))
+            } catch (err: CancellationException) {
+                throw err
             } catch (err: Exception) {
                 _events.tryEmit(
                     UiEvent.ShowMessage("${role.gameType.shortName} 同步失败：${err.message ?: "请检查登录态或网络"}")
                 )
             } finally {
-                isSyncingFlow.value = false
-                syncProgressFlow.value = null
+                if (syncJob === currentJob) {
+                    syncJob = null
+                    isSyncingFlow.value = false
+                    syncProgressFlow.value = null
+                }
             }
         }
+        syncJob = currentJob
     }
 
     fun startSyncFromCapturedCloudUrl(capturedUrl: String, sourceLabel: String) {
@@ -1666,7 +1708,8 @@ class MainViewModel(
         }
         val fullSync = fullSyncModeFlow.value
 
-        syncJob = viewModelScope.launch {
+        lateinit var currentJob: Job
+        currentJob = viewModelScope.launch {
             isSyncingFlow.value = true
             var successRoles = 0
             var totalAdded = 0
@@ -1692,6 +1735,8 @@ class MainViewModel(
                             fullSync = fullSync,
                             progressPrefix = "[${idx + 1}/${syncableRoles.size}] ${role.gameType.shortName} · "
                         )
+                    }.onFailure { err ->
+                        if (err is CancellationException) throw err
                     }
                     res.onSuccess { outcome ->
                         successRoles += 1
@@ -1714,10 +1759,14 @@ class MainViewModel(
                 }
                 _events.tryEmit(UiEvent.ShowMessage(msg))
             } finally {
-                isSyncingFlow.value = false
-                syncProgressFlow.value = null
+                if (syncJob === currentJob) {
+                    syncJob = null
+                    isSyncingFlow.value = false
+                    syncProgressFlow.value = null
+                }
             }
         }
+        syncJob = currentJob
     }
 
     // =========================================================================
@@ -1881,7 +1930,8 @@ class MainViewModel(
         val rawInput = urlInputFlow.value
         val fullSync = fullSyncModeFlow.value
 
-        syncJob = viewModelScope.launch {
+        lateinit var currentJob: Job
+        currentJob = viewModelScope.launch {
             isSyncingFlow.value = true
             syncProgressFlow.value = null
             try {
@@ -1905,15 +1955,20 @@ class MainViewModel(
                     )
                 }
             } finally {
-                isSyncingFlow.value = false
-                syncProgressFlow.value = null
+                if (syncJob === currentJob) {
+                    syncJob = null
+                    isSyncingFlow.value = false
+                    syncProgressFlow.value = null
+                }
             }
         }
+        syncJob = currentJob
     }
 
     fun cancelSync() {
-        syncJob?.cancel()
+        val activeJob = syncJob
         syncJob = null
+        activeJob?.cancel()
         isSyncingFlow.value = false
         syncProgressFlow.value = null
         _events.tryEmit(UiEvent.ShowMessage("已取消本次同步"))
@@ -1958,8 +2013,15 @@ class MainViewModel(
     }
 
     fun renameAccount(game: GameType, uid: String, nickname: String) {
+        val trimmed = nickname.trim()
+        if (uid !in GachaAccountEntity.DEMO_UIDS &&
+            trimmed.startsWith(GachaAccountEntity.DEMO_NICKNAME_PREFIX)
+        ) {
+            _events.tryEmit(UiEvent.ShowMessage("备注不能以「${GachaAccountEntity.DEMO_NICKNAME_PREFIX}」开头"))
+            return
+        }
         viewModelScope.launch {
-            repository.updateAccountNickname(game, uid, nickname)
+            repository.updateAccountNickname(game, uid, trimmed)
             _events.tryEmit(UiEvent.ShowMessage("已更新账号备注"))
         }
     }
@@ -2050,6 +2112,8 @@ class MainViewModel(
     }
 
     companion object {
+        internal const val MAX_QR_POLL_NETWORK_RETRIES = 3
+
         private fun dailyNoteKey(sessionKey: String, roleKey: String): String =
             "$sessionKey::$roleKey"
 

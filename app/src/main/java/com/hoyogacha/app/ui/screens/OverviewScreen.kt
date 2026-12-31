@@ -111,6 +111,8 @@ fun OverviewScreen(
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior? = null,
     scrollToTopTrigger: Int = 0,
+    backToAnalyticsTrigger: Int = 0,
+    onSubTabIndexChange: (Int) -> Unit = {},
     onRecordsTabVisited: (GameType) -> Unit,
     onSelectGame: (GameType) -> Unit,
     onSelectAccount: (GameType, String) -> Unit,
@@ -140,7 +142,11 @@ fun OverviewScreen(
     var visualSelectedGameIndex by remember { mutableIntStateOf(selectedGameIndex) }
     var visualSubTabIndex by remember(game.code) { mutableIntStateOf(subTabIndex) }
     LaunchedEffect(selectedGameIndex) { visualSelectedGameIndex = selectedGameIndex }
-    LaunchedEffect(game.code, subTabIndex) { visualSubTabIndex = subTabIndex }
+    val hasOverviewData = slice.selectedAccount != null && stats.totalPulls > 0
+    LaunchedEffect(game.code, subTabIndex, hasOverviewData) {
+        visualSubTabIndex = subTabIndex
+        onSubTabIndexChange(if (hasOverviewData) subTabIndex else 0)
+    }
 
     val activeBanners = remember(stats.bannerStats) {
         stats.bannerStats.filter { it.totalPulls > 0 }
@@ -236,6 +242,20 @@ fun OverviewScreen(
                     slideAnim.snapTo(0f)
                 }
             }
+        }
+    }
+
+    LaunchedEffect(backToAnalyticsTrigger) {
+        if (backToAnalyticsTrigger > 0 && (subTabByGame[game] ?: 0) != 0) {
+            visualSubTabIndex = 0
+            val clipTop = visibleItemBottomPx("overview_sub_tabs")
+            startSlideTransition(
+                scope = SlideScope.SUB_TAB,
+                dir = -1f,
+                clipTopPx = clipTop ?: 0f,
+                captureOutgoing = clipTop != null,
+                applyState = { subTabByGame[game] = 0 }
+            )
         }
     }
 
@@ -364,13 +384,15 @@ fun OverviewScreen(
             }
 
             if (slice.selectedAccount == null || stats.totalPulls == 0) {
-                item(key = "empty_state") {
-                    Box(modifier = belowGameBarModifier) {
-                        EmptyOverviewCard(
-                            game = game,
-                            onNavigateToSync = onNavigateToSync,
-                            onLoadDemoData = onLoadDemoData
-                        )
+                if (slice.isLoaded) {
+                    item(key = "empty_state") {
+                        Box(modifier = belowGameBarModifier) {
+                            EmptyOverviewCard(
+                                game = game,
+                                onNavigateToSync = onNavigateToSync,
+                                onLoadDemoData = onLoadDemoData
+                            )
+                        }
                     }
                 }
             } else {

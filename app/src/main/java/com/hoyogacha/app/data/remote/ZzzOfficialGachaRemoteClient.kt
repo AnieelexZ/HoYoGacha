@@ -7,9 +7,11 @@ import com.hoyogacha.app.data.local.ZzzOfficialBannerSummaryEntity
 import com.hoyogacha.app.data.local.ZzzOfficialSRankRecordEntity
 import com.hoyogacha.app.model.FetchProgress
 import com.hoyogacha.app.model.GameType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,9 +23,12 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
 import java.net.URI
 import java.time.Instant
@@ -31,6 +36,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.resumeWithException
 
 class ZzzOfficialGachaApiException(
     val retcode: Int,
@@ -230,6 +236,30 @@ class ZzzOfficialGachaRemoteClient(
                 sRankRecords = allSRecords,
                 updatedSession = if (sessionUpdated) activeSession else null
             )
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+        }
+    }
+
+    private suspend fun executeCancellable(request: Request): Response {
+        val call = httpClient.newCall(request)
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!cont.isCancelled) {
+                        cont.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (cont.isCancelled) {
+                        response.close()
+                        return
+                    }
+                    cont.resume(response) { _, res, _ -> res.close() }
+                }
+            })
         }
     }
 
@@ -271,7 +301,7 @@ class ZzzOfficialGachaRemoteClient(
                 .build()
 
             val body = try {
-                httpClient.newCall(req).execute().use { resp ->
+                executeCancellable(req).use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
                         if ((resp.code == 429 || resp.code >= 500) && attempt < MAX_RETRIES) {
@@ -288,6 +318,7 @@ class ZzzOfficialGachaRemoteClient(
                     raw
                 }
             } catch (e: IOException) {
+                coroutineContext.ensureActive()
                 if (attempt < MAX_RETRIES) {
                     attempt++
                     delay(backoffMs)

@@ -448,12 +448,13 @@ fun PityHistoryBarChart(
                     modifier = Modifier.width(72.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Box(
+                Row(
                     modifier = Modifier
                         .weight(1f)
                         .height(18.dp)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(MiuixTheme.colorScheme.secondaryContainer)
+                        .background(MiuixTheme.colorScheme.secondaryContainer),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
@@ -469,19 +470,19 @@ fun PityHistoryBarChart(
                                 fontSize = 11.sp,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
                                 modifier = Modifier.padding(end = 6.dp)
                             )
                         }
                     }
                     if (ratio <= 0.22f) {
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "${pull.pityUsed}",
                             fontSize = 11.sp,
                             color = barColor,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .padding(start = (ratio * 120).dp + 8.dp)
+                            maxLines = 1
                         )
                     }
                 }

@@ -1,5 +1,9 @@
 package com.hoyogacha.app.ui.screens
 
+import android.Manifest
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.hoyogacha.app.ui.components.AppIcons
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,6 +102,45 @@ fun SyncScreen(
     var showGuideDialog by remember { mutableStateOf(false) }
     var activeCloudTarget by remember { mutableStateOf<CloudGameTarget?>(null) }
     var rolePendingRemove by remember { mutableStateOf<Pair<String, BoundGameRole>?>(null) }
+    var sessionPendingLogout by remember { mutableStateOf<SavedPassportSession?>(null) }
+    var pendingSaveQrBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    fun saveQrAndOpenMiyoushe(bitmap: Bitmap) {
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                QrCodeTools.saveQrBitmapToGallery(context, bitmap)
+            }
+            if (saved) {
+                val opened = QrCodeTools.launchMiyousheApp(context)
+                if (opened) {
+                    onNotifyMessage("二维码已保存至相册，请在米游社「扫一扫 → 相册」识别并确认")
+                } else {
+                    onNotifyMessage("二维码已保存至相册，请打开米游社扫一扫识别")
+                }
+            } else {
+                onNotifyMessage("保存二维码失败，请手动截屏后在米游社识别")
+            }
+        }
+    }
+
+    val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val bmp = pendingSaveQrBitmap
+        pendingSaveQrBitmap = null
+        if (granted && bmp != null) {
+            saveQrAndOpenMiyoushe(bmp)
+        } else if (!granted) {
+            onNotifyMessage("未授予存储权限，请手动截屏后在米游社「扫一扫 → 相册」识别")
+        }
+    }
+
+    // Bring top SyncProgressBox into view whenever a sync starts from lower cards (Cloud / URL)
+    LaunchedEffect(uiState.isSyncing) {
+        if (uiState.isSyncing && listState.firstVisibleItemIndex > 1) {
+            listState.animateScrollToItem(1)
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -181,7 +225,7 @@ fun SyncScreen(
                     isSyncing = uiState.isSyncing,
                     isRefreshingRoles = uiState.isRefreshingPassportRoles,
                     onRefreshRoles = { onRefreshPassportRoles(session) },
-                    onLogout = { onRemovePassportSession(session.sessionKey) },
+                    onLogout = { sessionPendingLogout = session },
                     onSyncRole = { role -> onSyncBoundRole(session, role) },
                     onUseCloudSyncForRole = { target -> activeCloudTarget = target },
                     onUseUrlSyncForRole = { role ->
@@ -341,7 +385,11 @@ fun SyncScreen(
                                     } else {
                                         ""
                                     }
-                                    if (text.isNotBlank()) onUrlInputChange(text)
+                                    if (text.isNotBlank()) {
+                                        onUrlInputChange(text)
+                                    } else {
+                                        onNotifyMessage("剪贴板为空或不包含文本链接")
+                                    }
                                 }
                             },
                             enabled = !uiState.isSyncing,
@@ -357,15 +405,13 @@ fun SyncScreen(
                         )
                     }
 
-                    if (!uiState.isSyncing) {
-                        TextButton(
-                            text = "通过链接拉取并保存记录",
-                            onClick = onStartSync,
-                            enabled = uiState.parsedUrlPreview != null,
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    TextButton(
+                        text = if (uiState.isSyncing) "同步进行中..." else "通过链接拉取并保存记录",
+                        onClick = onStartSync,
+                        enabled = !uiState.isSyncing && uiState.parsedUrlPreview != null,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -480,20 +526,11 @@ fun SyncScreen(
 
                     GlassDialogButton(
                         onClick = {
-                            scope.launch {
-                                val saved = withContext(Dispatchers.IO) {
-                                    QrCodeTools.saveQrBitmapToGallery(context, qrBitmap)
-                                }
-                                if (saved) {
-                                    val opened = QrCodeTools.launchMiyousheApp(context)
-                                    if (opened) {
-                                        onNotifyMessage("二维码已保存至相册，请在米游社「扫一扫 → 相册」识别并确认")
-                                    } else {
-                                        onNotifyMessage("二维码已保存至相册，请打开米游社扫一扫识别")
-                                    }
-                                } else {
-                                    onNotifyMessage("保存二维码失败，请手动截屏后在米游社识别")
-                                }
+                            if (QrCodeTools.needsLegacyStoragePermission(context)) {
+                                pendingSaveQrBitmap = qrBitmap
+                                legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            } else {
+                                saveQrAndOpenMiyoushe(qrBitmap)
                             }
                         },
                         role = GlassDialogButtonRole.Primary,
@@ -607,7 +644,7 @@ fun SyncScreen(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     GlassDialogButton(
                         onClick = { rolePendingRemove = null },
@@ -626,6 +663,43 @@ fun SyncScreen(
                     ) {
                         Text("确认移除")
                     }
+                }
+            }
+        }
+    }
+
+    // === Dialog 4: 退出米游社通行证确认 ===
+    val pendingLogout = sessionPendingLogout
+    GlassDialog(
+        show = pendingLogout != null,
+        backdrop = backdrop,
+        title = "退出米游社通行证",
+        summary = pendingLogout?.let {
+            "退出后将清除本地加密保存的 ${it.displayTitle} 登录凭证，以及对应的实时便笺与每日签到缓存；已保存的本地抽卡记录不受影响。"
+        },
+        onDismissRequest = { sessionPendingLogout = null }
+    ) {
+        if (pendingLogout != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GlassDialogButton(
+                    onClick = { sessionPendingLogout = null },
+                    role = GlassDialogButtonRole.Normal,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("取消")
+                }
+                GlassDialogButton(
+                    onClick = {
+                        sessionPendingLogout = null
+                        onRemovePassportSession(pendingLogout.sessionKey)
+                    },
+                    role = GlassDialogButtonRole.Destructive,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("确认退出")
                 }
             }
         }

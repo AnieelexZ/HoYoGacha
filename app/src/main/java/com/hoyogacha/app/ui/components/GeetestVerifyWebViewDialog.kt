@@ -178,8 +178,12 @@ fun GeetestVerifyWebViewDialog(
                         TextButton(
                             text = "官方网页",
                             onClick = {
-                                uriHandler.openUri(fallbackUrl)
-                                onDismiss()
+                                val opened = runCatching { uriHandler.openUri(fallbackUrl) }.isSuccess
+                                if (opened) {
+                                    onDismiss()
+                                } else {
+                                    loadError = "未找到可用的浏览器应用，请检查系统浏览器设置"
+                                }
                             },
                             colors = ButtonDefaults.textButtonColorsPrimary()
                         )
@@ -212,8 +216,12 @@ fun GeetestVerifyWebViewDialog(
                         TextButton(
                             text = "打开官方网页",
                             onClick = {
-                                uriHandler.openUri(fallbackUrl)
-                                onDismiss()
+                                val opened = runCatching { uriHandler.openUri(fallbackUrl) }.isSuccess
+                                if (opened) {
+                                    onDismiss()
+                                } else {
+                                    loadError = "未找到可用的浏览器应用，请检查系统浏览器设置"
+                                }
                             },
                             colors = ButtonDefaults.textButtonColorsPrimary()
                         )

@@ -62,10 +62,17 @@ fun AboutScreen(
     onCheckForUpdate: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
     onDismissUpdateDialog: () -> Unit,
+    onNotifyMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
     var showAboutDialog by remember { mutableStateOf(false) }
+
+    fun safeOpenUri(url: String): Boolean {
+        return runCatching { uriHandler.openUri(url) }
+            .onFailure { onNotifyMessage("未找到可用的浏览器应用，请检查系统浏览器设置") }
+            .isSuccess
+    }
 
     val totalIndexedIcons = remember(uiState.iconCatalog) {
         uiState.iconCatalog.genshinByName.size +
@@ -104,6 +111,8 @@ fun AboutScreen(
         item(key = "uigf_actions_card") {
             val exportVersions = UigfExportVersion.entries
             val selectedVersionIndex = exportVersions.indexOf(uiState.uigfExportVersion).coerceAtLeast(0)
+            val detailedCount = uiState.overviewStats.detailedRecordsCount
+            val canExportCurrent = uiState.selectedAccount != null && detailedCount > 0
             Card(modifier = Modifier.fillMaxWidth()) {
                 GlassDropdownPreference(
                     title = "导出格式版本",
@@ -125,14 +134,18 @@ fun AboutScreen(
                 ArrowPreference(
                     title = "导出当前账号为 UIGF ${uiState.uigfExportVersion.versionString}",
                     summary = uiState.selectedAccount?.let {
-                        val extra = if (uiState.overviewStats.hasOfficialHistorySupplement) {
-                            " · 仅导出 ${uiState.overviewStats.detailedRecordsCount} 条详细记录"
-                        } else {
-                            ""
+                        val extra = when {
+                            detailedCount == 0 && uiState.overviewStats.hasOfficialHistorySupplement ->
+                                " · 暂无可导出的详细记录（仅含开服 S 级统计）"
+                            detailedCount == 0 ->
+                                " · 暂无可导出的详细记录"
+                            uiState.overviewStats.hasOfficialHistorySupplement ->
+                                " · 仅导出 $detailedCount 条详细记录"
+                            else -> ""
                         }
                         "${uiState.selectedGame.displayName} · ${it.displayTitle}$extra"
                     } ?: "当前游戏暂无已选账号",
-                    enabled = uiState.selectedAccount != null,
+                    enabled = canExportCurrent,
                     onClick = onRequestExportCurrentJson
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
@@ -146,7 +159,7 @@ fun AboutScreen(
                 ArrowPreference(
                     title = "关于 UIGF 统一可交换抽卡记录标准",
                     summary = "访问 uigf.org 查看 v4.2 官方规范",
-                    onClick = { uriHandler.openUri("https://uigf.org/zh/standards/uigf.html") }
+                    onClick = { safeOpenUri("https://uigf.org/zh/standards/uigf.html") }
                 )
             }
         }
@@ -253,8 +266,9 @@ fun AboutScreen(
                 }
                 GlassDialogButton(
                     onClick = {
-                        uriHandler.openUri(availableUpdate.apkDownloadUrl.ifBlank { availableUpdate.releaseUrl })
-                        onDismissUpdateDialog()
+                        if (safeOpenUri(availableUpdate.apkDownloadUrl.ifBlank { availableUpdate.releaseUrl })) {
+                            onDismissUpdateDialog()
+                        }
                     },
                     role = GlassDialogButtonRole.Primary,
                     modifier = Modifier.fillMaxWidth()
@@ -267,8 +281,9 @@ fun AboutScreen(
                 ) {
                     GlassDialogButton(
                         onClick = {
-                            uriHandler.openUri(availableUpdate.releaseUrl)
-                            onDismissUpdateDialog()
+                            if (safeOpenUri(availableUpdate.releaseUrl)) {
+                                onDismissUpdateDialog()
+                            }
                         },
                         role = GlassDialogButtonRole.Normal,
                         modifier = Modifier.weight(1f)
@@ -330,7 +345,7 @@ fun AboutScreen(
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.clickable {
-                        uriHandler.openUri("https://github.com/AnieelexZ/HoYoGacha")
+                        safeOpenUri("https://github.com/AnieelexZ/HoYoGacha")
                     }
                 )
                 Text(

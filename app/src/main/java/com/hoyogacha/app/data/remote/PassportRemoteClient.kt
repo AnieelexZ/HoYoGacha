@@ -5,6 +5,7 @@ import com.hoyogacha.app.data.local.PassportRegion
 import com.hoyogacha.app.data.local.SavedPassportSession
 import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.model.ParsedGachaUrl
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -100,6 +101,8 @@ class PassportRemoteClient(
                     usePandaFallback = false
                 )
             }
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
         }
     }
 
@@ -207,6 +210,8 @@ class PassportRemoteClient(
                     else -> QrPollState.Waiting
                 }
             }
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
         }
     }
 

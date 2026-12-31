@@ -6,8 +6,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -81,6 +83,8 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -221,6 +225,8 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
     }
 
     var overviewScrollToTopTrigger by remember { mutableIntStateOf(0) }
+    var overviewBackToAnalyticsTrigger by remember { mutableIntStateOf(0) }
+    var overviewSubTabIndex by remember { mutableIntStateOf(0) }
     val syncListState = rememberLazyListState()
     val profileListState = rememberLazyListState()
     val aboutListState = rememberLazyListState()
@@ -235,6 +241,28 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
         AppTab.SYNC -> syncScrollBehavior
         AppTab.PROFILE -> profileScrollBehavior
         AppTab.ABOUT -> aboutScrollBehavior
+    }
+
+    val shouldInterceptBack = uiState.isSyncing ||
+        (currentTab == AppTab.OVERVIEW && overviewSubTabIndex != 0) ||
+        currentTab != AppTab.OVERVIEW
+    BackHandler(enabled = shouldInterceptBack) {
+        when {
+            uiState.isSyncing -> {
+                if (currentTab != AppTab.SYNC) {
+                    animateDockTo(AppTab.SYNC.ordinal)
+                }
+                viewModel.notifyMessage("正在同步抽卡记录，请等待完成或点击「取消同步」")
+            }
+
+            currentTab == AppTab.OVERVIEW && overviewSubTabIndex != 0 -> {
+                overviewBackToAnalyticsTrigger += 1
+            }
+
+            currentTab != AppTab.OVERVIEW -> {
+                animateDockTo(AppTab.OVERVIEW.ordinal)
+            }
+        }
     }
 
     // Double-tap active Dock tab to scroll back to top
@@ -256,19 +284,31 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
     ) { uri: Uri? ->
         if (uri != null) {
             coroutineScope.launch {
-                val rawJson = withContext(Dispatchers.IO) {
+                val readResult = withContext(Dispatchers.IO) {
                     try {
                         context.contentResolver.openInputStream(uri)?.use { stream ->
-                            stream.readBytes().toString(StandardCharsets.UTF_8)
-                        }
+                            readBoundedUtf8Text(stream, MAX_IMPORT_JSON_BYTES)
+                        } ?: BoundedReadResult.Failed
                     } catch (_: Exception) {
-                        null
+                        BoundedReadResult.Failed
                     }
                 }
-                if (rawJson.isNullOrBlank()) {
-                    viewModel.notifyMessage("读取文件失败或文件内容为空")
-                } else {
-                    viewModel.importUigfJson(rawJson)
+                when (readResult) {
+                    is BoundedReadResult.Success -> {
+                        if (readResult.text.isBlank()) {
+                            viewModel.notifyMessage("读取文件失败或文件内容为空")
+                        } else {
+                            viewModel.importUigfJson(readResult.text)
+                        }
+                    }
+
+                    BoundedReadResult.TooLarge -> {
+                        viewModel.notifyMessage("所选文件超过 25 MB，请确认选择的是 UIGF / SRGF JSON 备份文件")
+                    }
+
+                    BoundedReadResult.Failed -> {
+                        viewModel.notifyMessage("读取文件失败或文件内容为空")
+                    }
                 }
             }
         }
@@ -285,7 +325,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                         try {
                             context.contentResolver.openOutputStream(uri)?.use { stream ->
                                 stream.write(jsonContent.toByteArray(StandardCharsets.UTF_8))
-                            }
+                            } ?: return@withContext false
                             true
                         } catch (_: Exception) {
                             false
@@ -294,9 +334,15 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                     if (writeOk) {
                         viewModel.notifyMessage("UIGF ${uiState.uigfExportVersion.versionString} JSON 导出成功")
                     } else {
+                        withContext(Dispatchers.IO) {
+                            runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                        }
                         viewModel.notifyMessage("写入文件失败，请重试")
                     }
                 }.onFailure { err ->
+                    withContext(Dispatchers.IO) {
+                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                    }
                     viewModel.notifyMessage("导出失败：${err.message ?: "未知错误"}")
                 }
             }
@@ -460,6 +506,8 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                         contentPadding = innerPadding,
                         scrollBehavior = overviewScrollBehavior,
                         scrollToTopTrigger = overviewScrollToTopTrigger,
+                        backToAnalyticsTrigger = overviewBackToAnalyticsTrigger,
+                        onSubTabIndexChange = { overviewSubTabIndex = it },
                         onRecordsTabVisited = viewModel::markRecordsTabVisited,
                         onSelectGame = viewModel::selectGame,
                         onSelectAccount = viewModel::selectAccount,
@@ -540,7 +588,8 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                         onLoadDemoData = viewModel::loadDemoData,
                         onCheckForUpdate = viewModel::checkForFormalUpdate,
                         onOpenUpdateDialog = viewModel::openUpdateDialog,
-                        onDismissUpdateDialog = viewModel::dismissUpdateDialog
+                        onDismissUpdateDialog = viewModel::dismissUpdateDialog,
+                        onNotifyMessage = viewModel::notifyMessage
                     )
                 }
             }
@@ -552,4 +601,31 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
             )
         }
     }
+}
+
+internal const val MAX_IMPORT_JSON_BYTES = 25 * 1024 * 1024
+
+internal sealed interface BoundedReadResult {
+    data class Success(val text: String) : BoundedReadResult
+    data object TooLarge : BoundedReadResult
+    data object Failed : BoundedReadResult
+}
+
+internal fun readBoundedUtf8Text(
+    stream: InputStream,
+    maxBytes: Int = MAX_IMPORT_JSON_BYTES
+): BoundedReadResult {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val read = stream.read(buffer)
+        if (read == -1) break
+        total += read
+        if (total > maxBytes) {
+            return BoundedReadResult.TooLarge
+        }
+        out.write(buffer, 0, read)
+    }
+    return BoundedReadResult.Success(out.toString(StandardCharsets.UTF_8.name()))
 }

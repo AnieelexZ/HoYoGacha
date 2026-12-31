@@ -1,13 +1,17 @@
 package com.hoyogacha.app.ui.components
 
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -15,6 +19,14 @@ import java.io.File
 import java.io.FileOutputStream
 
 object QrCodeTools {
+
+    fun needsLegacyStoragePermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return false
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) != PackageManager.PERMISSION_GRANTED
+    }
 
     fun generateQrBitmap(content: String, sizePx: Int = 560): Bitmap? {
         if (content.isBlank()) return null
@@ -60,15 +72,22 @@ object QrCodeTools {
                 resolver.update(uri, values, null, null)
                 true
             } else {
+                if (needsLegacyStoragePermission(context)) return false
                 val dir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
                     "HoYoWish"
                 )
-                if (!dir.exists()) dir.mkdirs()
+                if (!dir.exists() && !dir.mkdirs()) return false
                 val file = File(dir, fileName)
                 FileOutputStream(file).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
+                MediaScannerConnection.scanFile(
+                    context.applicationContext,
+                    arrayOf(file.absolutePath),
+                    arrayOf("image/png"),
+                    null
+                )
                 true
             }
         } catch (_: Exception) {

@@ -14,6 +14,7 @@ import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.model.ImportResultSummary
 import com.hoyogacha.app.model.ParsedGachaUrl
 import com.hoyogacha.app.model.SyncResultSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -57,7 +58,7 @@ class GachaRepository(
 
         val existingAccount = dao.getAccount(GameType.ZZZ.code, cleanUid)
         val preservedNickname = existingAccount?.nickname
-            ?.takeUnless { it.startsWith(GachaAccountEntity.DEMO_NICKNAME_PREFIX) }
+            ?.takeUnless { existingAccount.isDemoAccount }
             ?.takeIf { it.isNotBlank() }
             ?: preferredNickname.trim()
 
@@ -123,6 +124,8 @@ class GachaRepository(
             fullSync = fullSync,
             onProgress = onProgress
         ).getOrThrow()
+    }.onFailure { err ->
+        if (err is CancellationException) throw err
     }
 
     suspend fun syncFromParsedUrl(
@@ -143,7 +146,7 @@ class GachaRepository(
         val beforeCount = dao.getRecordCount(fetchResult.game.code, fetchResult.uid)
         val existingAccount = dao.getAccount(fetchResult.game.code, fetchResult.uid)
         val preservedNickname = existingAccount?.nickname
-            ?.takeUnless { it.startsWith(GachaAccountEntity.DEMO_NICKNAME_PREFIX) }
+            ?.takeUnless { existingAccount.isDemoAccount }
             ?.takeIf { it.isNotBlank() }
             ?: preferredNickname.trim()
 
@@ -178,6 +181,8 @@ class GachaRepository(
             newlyAddedCount = (afterCount - beforeCount).coerceAtLeast(0),
             totalStoredCount = afterCount
         )
+    }.onFailure { err ->
+        if (err is CancellationException) throw err
     }
 
     suspend fun exportAccountToUigfJson(
@@ -242,7 +247,7 @@ class GachaRepository(
                     }
                     val existing = dao.getAccount(game.code, bundle.account.uid)
                     val preservedNickname = existing?.nickname
-                        ?.takeUnless { it.startsWith(GachaAccountEntity.DEMO_NICKNAME_PREFIX) }
+                        ?.takeUnless { existing.isDemoAccount }
                         .orEmpty()
                     val mergedAccount = bundle.account.copy(
                         gameCode = game.code,
@@ -270,6 +275,8 @@ class GachaRepository(
                     firstImportedGame = firstGame,
                     firstImportedUid = firstUid
                 )
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
             }
         }
 
@@ -289,7 +296,7 @@ class GachaRepository(
 
         // 1. Genshin Impact (including 千星奇域 inside Genshin)
         if (dao.getAccountsByGameSync(GameType.GENSHIN.code).none { !it.isDemoAccount }) {
-            val genshinUid = "100088888"
+            val genshinUid = GachaAccountEntity.DEMO_GENSHIN_UID
             dao.upsertAccount(
                 GachaAccountEntity(
                     gameCode = GameType.GENSHIN.code,
@@ -305,7 +312,7 @@ class GachaRepository(
 
         // 2. Honkai: Star Rail
         if (dao.getAccountsByGameSync(GameType.STAR_RAIL.code).none { !it.isDemoAccount }) {
-            val hsrUid = "100066666"
+            val hsrUid = GachaAccountEntity.DEMO_HSR_UID
             dao.upsertAccount(
                 GachaAccountEntity(
                     gameCode = GameType.STAR_RAIL.code,
@@ -321,7 +328,7 @@ class GachaRepository(
 
         // 3. Zenless Zone Zero
         if (dao.getAccountsByGameSync(GameType.ZZZ.code).none { !it.isDemoAccount }) {
-            val zzzUid = "100099999"
+            val zzzUid = GachaAccountEntity.DEMO_ZZZ_UID
             dao.upsertAccount(
                 GachaAccountEntity(
                     gameCode = GameType.ZZZ.code,

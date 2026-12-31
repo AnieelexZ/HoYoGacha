@@ -20,6 +20,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 @Immutable
@@ -86,9 +87,12 @@ class ItemIconRepository(
             val zzzById = LinkedHashMap<String, String>(current.zzzById)
             val zzzByName = LinkedHashMap<String, String>(current.zzzByName)
 
-            fetchGenshinIndex(genshinById, genshinByName)
-            fetchHsrIndex(hsrByName)
-            fetchZzzIndex(zzzById, zzzByName)
+            val succeededSources = fetchGenshinIndex(genshinById, genshinByName) +
+                fetchHsrIndex(hsrByName) +
+                fetchZzzIndex(zzzById, zzzByName)
+            if (succeededSources == 0) {
+                return@withContext Result.failure(IOException("无法连接在线图标数据源，请检查网络后重试"))
+            }
 
             val updated = IconCatalogSnapshot(
                 catalogVersion = CURRENT_CATALOG_VERSION,
@@ -126,16 +130,18 @@ class ItemIconRepository(
     private fun fetchGenshinIndex(
         byId: MutableMap<String, String>,
         byName: MutableMap<String, String>
-    ) {
+    ): Int {
+        var succeeded = 0
         val endpoints = listOf(
             "https://gi.yatta.moe/api/v2/chs/avatar",
             "https://gi.yatta.moe/api/v2/chs/weapon"
         )
         for (url in endpoints) {
             val body = httpGetOrNull(url) ?: continue
-            runCatching {
+            val ok = runCatching {
                 val root = json.parseToJsonElement(body).jsonObject
-                val items = root["data"]?.jsonObject?.get("items")?.jsonObject ?: return@runCatching
+                val items = root["data"]?.jsonObject?.get("items")?.jsonObject ?: return@runCatching false
+                var addedAny = false
                 for ((idKey, rawElement) in items) {
                     val obj = rawElement.jsonObject
                     val name = obj["name"]?.jsonPrimitive?.content?.trim().orEmpty()
@@ -146,37 +152,48 @@ class ItemIconRepository(
                         if (name.isNotBlank()) {
                             byName[name] = iconUrl
                         }
+                        addedAny = true
                     }
                 }
-            }
+                addedAny
+            }.getOrDefault(false)
+            if (ok) succeeded++
         }
+        return succeeded
     }
 
-    private fun fetchHsrIndex(byName: MutableMap<String, String>) {
+    private fun fetchHsrIndex(byName: MutableMap<String, String>): Int {
+        var succeeded = 0
         val endpoints = listOf(
             "$HSR_CDN_BASE/index_new/cn/characters.json",
             "$HSR_CDN_BASE/index_new/cn/light_cones.json"
         )
         for (url in endpoints) {
             val body = httpGetOrNull(url) ?: continue
-            runCatching {
+            val ok = runCatching {
                 val items = json.parseToJsonElement(body).jsonObject
+                var addedAny = false
                 for ((_, rawElement) in items) {
                     val obj = rawElement.jsonObject
                     val name = obj["name"]?.jsonPrimitive?.content?.trim().orEmpty()
                     val icon = obj["icon"]?.jsonPrimitive?.content?.trim().orEmpty()
                     if (name.isNotBlank() && icon.isNotBlank()) {
                         byName[name] = "$HSR_CDN_BASE/$icon"
+                        addedAny = true
                     }
                 }
-            }
+                addedAny
+            }.getOrDefault(false)
+            if (ok) succeeded++
         }
+        return succeeded
     }
 
     private fun fetchZzzIndex(
         byId: MutableMap<String, String>,
         byName: MutableMap<String, String>
-    ) {
+    ): Int {
+        var succeeded = 0
         val zhLoc = HashMap<String, String>()
         httpGetOrNull("https://cdn.jsdelivr.net/gh/EnkaNetwork/API-docs@master/store/zzz/locs.json")
             ?.let { body ->
@@ -191,8 +208,9 @@ class ItemIconRepository(
 
         httpGetOrNull("https://cdn.jsdelivr.net/gh/EnkaNetwork/API-docs@master/store/zzz/avatars.json")
             ?.let { body ->
-                runCatching {
+                val ok = runCatching {
                     val avatars = json.parseToJsonElement(body).jsonObject
+                    var addedAny = false
                     for ((idKey, rawElement) in avatars) {
                         val obj = rawElement.jsonObject
                         val circleIcon = obj["CircleIcon"]?.jsonPrimitive?.content?.trim().orEmpty()
@@ -201,6 +219,7 @@ class ItemIconRepository(
                         if (iconPath.isNotBlank()) {
                             val iconUrl = "https://enka.network$iconPath"
                             byId[idKey] = iconUrl
+                            addedAny = true
                             val nameKey = obj["Name"]?.jsonPrimitive?.content.orEmpty()
                             val localized = zhLoc[nameKey]
                             if (!localized.isNullOrBlank()) {
@@ -216,19 +235,23 @@ class ItemIconRepository(
                             }
                         }
                     }
-                }
+                    addedAny
+                }.getOrDefault(false)
+                if (ok) succeeded++
             }
 
         httpGetOrNull("https://cdn.jsdelivr.net/gh/EnkaNetwork/API-docs@master/store/zzz/weapons.json")
             ?.let { body ->
-                runCatching {
+                val ok = runCatching {
                     val weapons = json.parseToJsonElement(body).jsonObject
+                    var addedAny = false
                     for ((idKey, rawElement) in weapons) {
                         val obj = rawElement.jsonObject
                         val imagePath = obj["ImagePath"]?.jsonPrimitive?.content?.trim().orEmpty()
                         if (imagePath.isNotBlank()) {
                             val iconUrl = "https://enka.network$imagePath"
                             byId[idKey] = iconUrl
+                            addedAny = true
                             val nameKey = obj["ItemName"]?.jsonPrimitive?.content.orEmpty()
                             val localized = zhLoc[nameKey]
                             if (!localized.isNullOrBlank()) {
@@ -241,18 +264,27 @@ class ItemIconRepository(
                             }
                         }
                     }
-                }
+                    addedAny
+                }.getOrDefault(false)
+                if (ok) succeeded++
             }
 
         // 1) Hakush.in Bangboo catalog (provides numeric ID <-> CN/EN name + WebP fallback)
         val hakushNameToIds = httpGetOrNull(ZZZ_HAKUSH_BANGBOO_URL)
-            ?.let { body -> parseZzzHakushBangboos(body, byId, byName) }
+            ?.let { body ->
+                val parsed = parseZzzHakushBangboos(body, byId, byName)
+                if (parsed.isNotEmpty()) succeeded++
+                parsed
+            }
             .orEmpty()
 
         // 2) Official miHoYo ZZZ Wiki channel 44 (Bangboos)
         httpGetOrNull(ZZZ_OFFICIAL_WIKI_BANGBOO_URL)?.let { body ->
+            val beforeSize = byName.size + byId.size
             parseZzzOfficialWikiBangboos(body, byId, byName, hakushNameToIds)
+            if (byName.size + byId.size > beforeSize) succeeded++
         }
+        return succeeded
     }
 
     private fun httpGetOrNull(url: String): String? {

@@ -37,10 +37,29 @@ interface GachaDao {
     @Query("SELECT * FROM gacha_accounts WHERE gameCode = :gameCode ORDER BY lastSyncTime DESC, uid ASC")
     suspend fun getAccountsByGameSync(gameCode: String): List<GachaAccountEntity>
 
-    @Query("DELETE FROM gacha_records WHERE gameCode = :gameCode AND uid IN (SELECT uid FROM gacha_accounts WHERE gameCode = :gameCode AND nickname LIKE :prefix)")
+    @Query(
+        """
+        DELETE FROM gacha_records
+        WHERE gameCode = :gameCode
+          AND uid IN ('100088888', '100066666', '100099999')
+          AND uid IN (
+              SELECT uid FROM gacha_accounts
+              WHERE gameCode = :gameCode
+                AND uid IN ('100088888', '100066666', '100099999')
+                AND nickname LIKE :prefix
+          )
+        """
+    )
     suspend fun deleteDemoRecordsByGame(gameCode: String, prefix: String)
 
-    @Query("DELETE FROM gacha_accounts WHERE gameCode = :gameCode AND nickname LIKE :prefix")
+    @Query(
+        """
+        DELETE FROM gacha_accounts
+        WHERE gameCode = :gameCode
+          AND uid IN ('100088888', '100066666', '100099999')
+          AND nickname LIKE :prefix
+        """
+    )
     suspend fun deleteDemoAccountsByGame(gameCode: String, prefix: String)
 
     @Transaction
