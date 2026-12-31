@@ -47,6 +47,7 @@ fun HyperPillChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberAppHaptics()
     val bgColor = if (selected) {
         MiuixTheme.colorScheme.primary
     } else {
@@ -62,7 +63,10 @@ fun HyperPillChip(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(bgColor)
-            .clickable(onClick = onClick)
+            .clickable {
+                haptics.tick()
+                onClick()
+            }
             .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {

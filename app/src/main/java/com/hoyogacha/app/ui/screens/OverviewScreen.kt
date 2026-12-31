@@ -71,6 +71,7 @@ import com.hoyogacha.app.ui.components.PityProgressBar
 import com.hoyogacha.app.ui.components.RarityDonutChart
 import com.hoyogacha.app.ui.components.blockParentHorizontalSwipe
 import com.hoyogacha.app.ui.components.consumeHorizontalNestedScroll
+import com.hoyogacha.app.ui.components.rememberAppHaptics
 import com.hoyogacha.app.ui.theme.GachaColors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -127,6 +128,7 @@ fun OverviewScreen(
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val haptics = rememberAppHaptics()
     val listState = rememberLazyListState()
     val game = uiState.selectedGame
     val slice = uiState.gameSlices[game] ?: GameUiSlice(game)
@@ -349,6 +351,7 @@ fun OverviewScreen(
                         onTabSelected = { idx ->
                             if (idx == visualSelectedGameIndex) return@TabRowWithContour
                             val targetGame = GameType.entries.getOrNull(idx) ?: return@TabRowWithContour
+                            haptics.tick()
                             val dir = if (idx > visualSelectedGameIndex) 1f else -1f
                             visualSelectedGameIndex = idx
                             if ((subTabByGame[targetGame] ?: 0) == 1) {
@@ -404,6 +407,7 @@ fun OverviewScreen(
                             selectedTabIndex = visualSubTabIndex,
                             onTabSelected = { target ->
                                 if (target == visualSubTabIndex) return@TabRow
+                                haptics.tick()
                                 val dir = if (target > visualSubTabIndex) 1f else -1f
                                 visualSubTabIndex = target
                                 if (target == 1) {
@@ -635,6 +639,7 @@ private fun RecordsFilterCard(
     onToggleSortOrder: () -> Unit,
     onResetFilters: () -> Unit
 ) {
+    val haptics = rememberAppHaptics()
     val game = slice.game
     val filter = slice.filterState
     val searchState = rememberTextFieldState(initialText = filter.searchQuery)
@@ -679,7 +684,12 @@ private fun RecordsFilterCard(
                 },
                 trailingIcon = {
                     if (searchState.text.isNotEmpty()) {
-                        IconButton(onClick = { searchState.edit { replace(0, length, "") } }) {
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                searchState.edit { replace(0, length, "") }
+                            }
+                        ) {
                             Icon(
                                 imageVector = AppIcons.Clear,
                                 contentDescription = "清空搜索",
@@ -801,14 +811,20 @@ private fun RecordsFilterCard(
                             softWrap = false,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onResetFilters)
+                                .clickable {
+                                    haptics.tap()
+                                    onResetFilters()
+                                }
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onToggleSortOrder)
+                            .clickable {
+                                haptics.tick()
+                                onToggleSortOrder()
+                            }
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1032,6 +1048,7 @@ private fun BannerAnalysisCard(
     banner: BannerStats,
     onInspectBannerRecords: () -> Unit
 ) {
+    val haptics = rememberAppHaptics()
     // Collapsed by default so cards stay compact even with 50+ 5-star pulls
     var expandedChart by rememberSaveable(game.code, banner.bannerCode) {
         mutableStateOf(false)
@@ -1087,7 +1104,10 @@ private fun BannerAnalysisCard(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(MiuixTheme.colorScheme.secondaryContainer)
-                            .clickable(onClick = onInspectBannerRecords)
+                            .clickable {
+                                haptics.tap()
+                                onInspectBannerRecords()
+                            }
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
@@ -1185,6 +1205,7 @@ private fun BannerAnalysisCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable {
+                            haptics.tick()
                             expandedChart = !expandedChart
                             if (!expandedChart) showAllChart = false
                         }
@@ -1232,7 +1253,10 @@ private fun BannerAnalysisCard(
                     if (remaining > 0) {
                         TextButton(
                             text = "展开全部 (${newestFirstPulls.size} 条)",
-                            onClick = { showAllChart = true },
+                            onClick = {
+                                haptics.tap()
+                                showAllChart = true
+                            },
                             colors = ButtonDefaults.textButtonColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1267,6 +1291,7 @@ private fun EmptyOverviewCard(
     onNavigateToSync: () -> Unit,
     onLoadDemoData: () -> Unit
 ) {
+    val haptics = rememberAppHaptics()
     Card(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(24.dp)
@@ -1296,13 +1321,19 @@ private fun EmptyOverviewCard(
             Spacer(modifier = Modifier.height(4.dp))
             TextButton(
                 text = "前往同步记录",
-                onClick = onNavigateToSync,
+                onClick = {
+                    haptics.confirm()
+                    onNavigateToSync()
+                },
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.fillMaxWidth()
             )
             TextButton(
                 text = "加载三游演示数据体验",
-                onClick = onLoadDemoData,
+                onClick = {
+                    haptics.tap()
+                    onLoadDemoData()
+                },
                 colors = ButtonDefaults.textButtonColors(),
                 modifier = Modifier.fillMaxWidth()
             )

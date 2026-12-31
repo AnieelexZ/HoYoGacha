@@ -30,6 +30,7 @@ import com.hoyogacha.app.BuildConfig
 import com.hoyogacha.app.data.remote.AppUpdateState
 import com.hoyogacha.app.domain.UigfExportVersion
 import com.hoyogacha.app.ui.MainUiState
+import com.hoyogacha.app.ui.components.rememberAppHaptics
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -66,6 +67,7 @@ fun AboutScreen(
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
+    val haptics = rememberAppHaptics()
     var showAboutDialog by remember { mutableStateOf(false) }
 
     fun safeOpenUri(url: String): Boolean {
@@ -133,7 +135,10 @@ fun AboutScreen(
                         "支持 UIGF v4.2（含千星奇域）/ v4.1 / v4.0、v2.x/v3.0 与 SRGF v1.0"
                     },
                     enabled = !uiState.isImporting,
-                    onClick = onRequestImportJson
+                    onClick = {
+                        haptics.tap()
+                        onRequestImportJson()
+                    }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
@@ -151,20 +156,29 @@ fun AboutScreen(
                         "${uiState.selectedGame.displayName} · ${it.displayTitle}$extra"
                     } ?: "当前游戏暂无已选账号",
                     enabled = canExportCurrent,
-                    onClick = onRequestExportCurrentJson
+                    onClick = {
+                        haptics.tap()
+                        onRequestExportCurrentJson()
+                    }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
                     title = "导出全部账号为 UIGF ${uiState.uigfExportVersion.versionString}",
                     summary = "共 ${uiState.allAccounts.size} 个本地账号，仅导出符合 UIGF 规范的详细记录",
                     enabled = uiState.allAccounts.isNotEmpty(),
-                    onClick = onRequestExportAllJson
+                    onClick = {
+                        haptics.tap()
+                        onRequestExportAllJson()
+                    }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
                     title = "关于 UIGF 统一可交换抽卡记录标准",
                     summary = "访问 uigf.org 查看 v4.2 官方规范",
-                    onClick = { safeOpenUri("https://uigf.org/zh/standards/uigf.html") }
+                    onClick = {
+                        haptics.tap()
+                        safeOpenUri("https://uigf.org/zh/standards/uigf.html")
+                    }
                 )
             }
         }
@@ -184,13 +198,19 @@ fun AboutScreen(
                         else -> "点击拉取原神、星铁、绝区零最新角色/武器/光锥/代理人/音擎/邦布头像索引"
                     },
                     enabled = !uiState.isRefreshingIcons,
-                    onClick = onRefreshIconCatalog
+                    onClick = {
+                        haptics.tap()
+                        onRefreshIconCatalog()
+                    }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
                     title = "加载演示数据",
                     summary = "仅为尚无真实账号的游戏生成示例记录（不覆盖已有真实数据）",
-                    onClick = onLoadDemoData
+                    onClick = {
+                        haptics.tap()
+                        onLoadDemoData()
+                    }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
@@ -204,6 +224,7 @@ fun AboutScreen(
                     },
                     enabled = updateState !is AppUpdateState.Checking,
                     onClick = {
+                        haptics.tap()
                         if (updateState is AppUpdateState.UpdateAvailable) {
                             onOpenUpdateDialog()
                         } else {
@@ -215,7 +236,10 @@ fun AboutScreen(
                 ArrowPreference(
                     title = "关于 HoYo Wish",
                     summary = "版本 v${BuildConfig.VERSION_NAME} · GPL-3.0 开源 · 纯本地存储",
-                    onClick = { showAboutDialog = true }
+                    onClick = {
+                        haptics.tap()
+                        showAboutDialog = true
+                    }
                 )
             }
         }
@@ -271,6 +295,7 @@ fun AboutScreen(
                 }
                 GlassDialogButton(
                     onClick = {
+                        haptics.confirm()
                         if (safeOpenUri(availableUpdate.apkDownloadUrl.ifBlank { availableUpdate.releaseUrl })) {
                             onDismissUpdateDialog()
                         }
@@ -286,6 +311,7 @@ fun AboutScreen(
                 ) {
                     GlassDialogButton(
                         onClick = {
+                            haptics.tap()
                             if (safeOpenUri(availableUpdate.releaseUrl)) {
                                 onDismissUpdateDialog()
                             }
@@ -296,7 +322,10 @@ fun AboutScreen(
                         Text("GitHub 发布页")
                     }
                     GlassDialogButton(
-                        onClick = onDismissUpdateDialog,
+                        onClick = {
+                            haptics.tap()
+                            onDismissUpdateDialog()
+                        },
                         role = GlassDialogButtonRole.Normal,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -350,6 +379,7 @@ fun AboutScreen(
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.clickable {
+                        haptics.tap()
                         safeOpenUri("https://github.com/AnieelexZ/HoYoGacha")
                     }
                 )
@@ -378,7 +408,10 @@ fun AboutScreen(
             }
             Spacer(modifier = Modifier.height(2.dp))
             GlassDialogButton(
-                onClick = { showAboutDialog = false },
+                onClick = {
+                    haptics.tap()
+                    showAboutDialog = false
+                },
                 role = GlassDialogButtonRole.Primary,
                 modifier = Modifier.fillMaxWidth()
             ) {

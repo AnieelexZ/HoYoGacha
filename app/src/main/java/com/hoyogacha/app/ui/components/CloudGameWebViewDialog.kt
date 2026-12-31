@@ -107,6 +107,7 @@ private fun CloudGameWebViewContent(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val haptics = rememberAppHaptics()
     val activity = context as? Activity
     val dialogWindow = (view.parent as? DialogWindowProvider)?.window
 
@@ -163,6 +164,7 @@ private fun CloudGameWebViewContent(
                     CookieManager.getInstance().flush()
                 } catch (_: Exception) {
                 }
+                haptics.confirm()
                 currentOnUrlCaptured(capturedUrl)
             }
         }
@@ -408,7 +410,10 @@ private fun CloudGameWebViewContent(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.16f))
-                    .clickable(onClick = ::triggerManualExtract)
+                    .clickable {
+                        haptics.tap()
+                        triggerManualExtract()
+                    }
                     .padding(horizontal = 9.dp, vertical = 4.dp)
             ) {
                 Text(
@@ -423,7 +428,10 @@ private fun CloudGameWebViewContent(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(Color(0xFFE53935).copy(alpha = 0.78f))
-                    .clickable { showExitConfirm = true }
+                    .clickable {
+                        haptics.tap()
+                        showExitConfirm = true
+                    }
                     .padding(horizontal = 9.dp, vertical = 4.dp)
             ) {
                 Text(
@@ -450,7 +458,10 @@ private fun CloudGameWebViewContent(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.Black.copy(alpha = 0.58f))
-                    .clickable { showHintBanner = false }
+                    .clickable {
+                        haptics.tick()
+                        showHintBanner = false
+                    }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -542,13 +553,17 @@ private fun CloudGameWebViewContent(
                         ) {
                             TextButton(
                                 text = "继续等待",
-                                onClick = { showExitConfirm = false },
+                                onClick = {
+                                    haptics.tap()
+                                    showExitConfirm = false
+                                },
                                 colors = ButtonDefaults.textButtonColors(),
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(
                                 text = "确认退出",
                                 onClick = {
+                                    haptics.confirm()
                                     showExitConfirm = false
                                     currentOnDismiss()
                                 },

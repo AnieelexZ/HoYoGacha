@@ -64,6 +64,7 @@ import com.hoyogacha.app.ui.components.AppIcons
 import com.hoyogacha.app.ui.components.HyperPillChip
 import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.components.consumeHorizontalNestedScroll
+import com.hoyogacha.app.ui.components.rememberAppHaptics
 import com.hoyogacha.app.ui.theme.GachaColors
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
@@ -118,6 +119,7 @@ fun ProfileScreen(
     onDeleteAccount: (GameType, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberAppHaptics()
     var renameTarget by remember { mutableStateOf<GachaAccountEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<GachaAccountEntity?>(null) }
     var selectedGameFilter by remember { mutableStateOf<GameType?>(null) }
@@ -199,7 +201,10 @@ fun ProfileScreen(
                             )
                         }
                         IconButton(
-                            onClick = onRunAllCheckIns,
+                            onClick = {
+                                haptics.tap()
+                                onRunAllCheckIns()
+                            },
                             enabled = !uiState.isCheckingInAll
                         ) {
                             Icon(
@@ -249,7 +254,10 @@ fun ProfileScreen(
                             )
                         }
                         IconButton(
-                            onClick = onRefreshAllDailyNotes,
+                            onClick = {
+                                haptics.tap()
+                                onRefreshAllDailyNotes()
+                            },
                             enabled = !uiState.isRefreshingAllDailyNotes
                         ) {
                             Icon(
@@ -285,7 +293,10 @@ fun ProfileScreen(
                         )
                         TextButton(
                             text = if (uiState.passportSessions.isEmpty()) "前往扫码登录" else "前往同步页刷新角色",
-                            onClick = onNavigateToSync
+                            onClick = {
+                                haptics.tap()
+                                onNavigateToSync()
+                            }
                         )
                     }
                 }
@@ -393,7 +404,10 @@ fun ProfileScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 GlassDialogButton(
-                    onClick = { renameTarget = null },
+                    onClick = {
+                        haptics.tap()
+                        renameTarget = null
+                    },
                     role = GlassDialogButtonRole.Normal,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -401,6 +415,7 @@ fun ProfileScreen(
                 }
                 GlassDialogButton(
                     onClick = {
+                        haptics.confirm()
                         activeRename?.let { target ->
                             onRenameAccount(
                                 GameType.fromCode(target.gameCode),
@@ -436,7 +451,10 @@ fun ProfileScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             GlassDialogButton(
-                onClick = { deleteTarget = null },
+                onClick = {
+                    haptics.tap()
+                    deleteTarget = null
+                },
                 role = GlassDialogButtonRole.Normal,
                 modifier = Modifier.weight(1f)
             ) {
@@ -444,6 +462,7 @@ fun ProfileScreen(
             }
             GlassDialogButton(
                 onClick = {
+                    haptics.destructive()
                     activeDelete?.let { target ->
                         onDeleteAccount(GameType.fromCode(target.gameCode), target.uid)
                     }
@@ -466,6 +485,7 @@ private fun RoleDailyNoteCard(
     relativeTimeTick: Int,
     onRefresh: () -> Unit
 ) {
+    val haptics = rememberAppHaptics()
     val game = role.gameType
     val accent = GachaColors.gameAccent(game)
     val isLoading = noteState is RoleDailyNoteState.Loading
@@ -539,7 +559,10 @@ private fun RoleDailyNoteCard(
                 }
 
                 IconButton(
-                    onClick = onRefresh,
+                    onClick = {
+                        haptics.tap()
+                        onRefresh()
+                    },
                     enabled = !isLoading
                 ) {
                     Icon(
@@ -812,6 +835,7 @@ private fun AccountManageCard(
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val haptics = rememberAppHaptics()
     val game = GameType.fromCode(account.gameCode)
     val syncTimeText = remember(account.lastSyncTime) {
         if (account.lastSyncTime > 0L) {
@@ -824,7 +848,10 @@ private fun AccountManageCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onSelect),
+            .clickable {
+                haptics.tap()
+                onSelect()
+            },
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Row(
@@ -864,14 +891,24 @@ private fun AccountManageCard(
                 )
             }
 
-            IconButton(onClick = onRename) {
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onRename()
+                }
+            ) {
                 Icon(
                     imageVector = AppIcons.Edit,
                     contentDescription = "编辑备注",
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
             }
-            IconButton(onClick = onDelete) {
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onDelete()
+                }
+            ) {
                 Icon(
                     imageVector = AppIcons.DeleteOutline,
                     contentDescription = "删除账号",
@@ -961,6 +998,7 @@ private fun CheckInRowItem(
     disableAction: Boolean,
     onAction: () -> Unit
 ) {
+    val haptics = rememberAppHaptics()
     val isSigned = state?.status == CheckInStatus.SIGNED
     val isRunning = state?.isRunning == true
     val isNeedVerify = state?.status == CheckInStatus.NEED_VERIFY
@@ -1012,7 +1050,10 @@ private fun CheckInRowItem(
                     MiniBadge(text = "待验证", color = GachaColors.NormalAmber)
                 }
                 IconButton(
-                    onClick = onAction,
+                    onClick = {
+                        haptics.tap()
+                        onAction()
+                    },
                     enabled = actionEnabled
                 ) {
                     Icon(

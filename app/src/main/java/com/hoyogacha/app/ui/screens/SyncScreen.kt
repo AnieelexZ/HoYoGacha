@@ -50,6 +50,7 @@ import com.hoyogacha.app.ui.MainUiState
 import com.hoyogacha.app.ui.components.CloudGameWebViewDialog
 import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.components.QrCodeTools
+import com.hoyogacha.app.ui.components.rememberAppHaptics
 import com.hoyogacha.app.ui.theme.GachaColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -102,6 +103,7 @@ fun SyncScreen(
 ) {
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
+    val haptics = rememberAppHaptics()
     val scope = rememberCoroutineScope()
     var showGuideDialog by remember { mutableStateOf(false) }
     var activeCloudTarget by remember { mutableStateOf<CloudGameTarget?>(null) }
@@ -204,7 +206,10 @@ fun SyncScreen(
                         )
                     },
                     enabled = !uiState.isSyncing,
-                    onClick = onStartCnQrLogin
+                    onClick = {
+                        haptics.tap()
+                        onStartCnQrLogin()
+                    }
                 )
 
                 if (uiState.isSyncing) {
@@ -275,14 +280,20 @@ fun SyncScreen(
                     ) {
                         TextButton(
                             text = "云·星穹铁道",
-                            onClick = { activeCloudTarget = CloudGameTarget.STAR_RAIL },
+                            onClick = {
+                                haptics.tap()
+                                activeCloudTarget = CloudGameTarget.STAR_RAIL
+                            },
                             enabled = !uiState.isSyncing,
                             colors = ButtonDefaults.textButtonColorsPrimary(),
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(
                             text = "云·原神",
-                            onClick = { activeCloudTarget = CloudGameTarget.GENSHIN },
+                            onClick = {
+                                haptics.tap()
+                                activeCloudTarget = CloudGameTarget.GENSHIN
+                            },
                             enabled = !uiState.isSyncing,
                             colors = ButtonDefaults.textButtonColors(),
                             modifier = Modifier.weight(1f)
@@ -385,6 +396,7 @@ fun SyncScreen(
                         TextButton(
                             text = "粘贴剪贴板",
                             onClick = {
+                                haptics.tap()
                                 scope.launch {
                                     val clip = clipboard.getClipEntry()?.clipData
                                     val text = if (clip != null && clip.itemCount > 0) {
@@ -405,7 +417,10 @@ fun SyncScreen(
                         )
                         TextButton(
                             text = "清空",
-                            onClick = { onUrlInputChange("") },
+                            onClick = {
+                                haptics.tap()
+                                onUrlInputChange("")
+                            },
                             enabled = !uiState.isSyncing && uiState.urlInput.isNotEmpty(),
                             colors = ButtonDefaults.textButtonColors(),
                             modifier = Modifier.weight(0.6f)
@@ -414,7 +429,10 @@ fun SyncScreen(
 
                     TextButton(
                         text = if (uiState.isSyncing) "同步进行中..." else "通过链接拉取并保存记录",
-                        onClick = onStartSync,
+                        onClick = {
+                            haptics.confirm()
+                            onStartSync()
+                        },
                         enabled = !uiState.isSyncing && uiState.parsedUrlPreview != null,
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = Modifier.fillMaxWidth()
@@ -440,7 +458,10 @@ fun SyncScreen(
                 ArrowPreference(
                     title = "如何获取抽卡历史链接（URL）",
                     summary = "查看原神、星铁、绝区零的链接提取方法",
-                    onClick = { showGuideDialog = true }
+                    onClick = {
+                        haptics.tap()
+                        showGuideDialog = true
+                    }
                 )
             }
         }
@@ -499,14 +520,20 @@ fun SyncScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         GlassDialogButton(
-                            onClick = onCancelQrLogin,
+                            onClick = {
+                                haptics.tap()
+                                onCancelQrLogin()
+                            },
                             role = GlassDialogButtonRole.Normal,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("关闭")
                         }
                         GlassDialogButton(
-                            onClick = onStartCnQrLogin,
+                            onClick = {
+                                haptics.tap()
+                                onStartCnQrLogin()
+                            },
                             role = GlassDialogButtonRole.Primary,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -540,6 +567,7 @@ fun SyncScreen(
 
                     GlassDialogButton(
                         onClick = {
+                            haptics.confirm()
                             if (QrCodeTools.needsLegacyStoragePermission(context)) {
                                 pendingSaveQrBitmap = readyQrBitmap
                                 legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -558,14 +586,20 @@ fun SyncScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         GlassDialogButton(
-                            onClick = onCancelQrLogin,
+                            onClick = {
+                                haptics.tap()
+                                onCancelQrLogin()
+                            },
                             role = GlassDialogButtonRole.Normal,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("取消")
                         }
                         GlassDialogButton(
-                            onClick = onStartCnQrLogin,
+                            onClick = {
+                                haptics.tap()
+                                onStartCnQrLogin()
+                            },
                             role = GlassDialogButtonRole.Normal,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -617,7 +651,10 @@ fun SyncScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             GlassDialogButton(
-                onClick = { showGuideDialog = false },
+                onClick = {
+                    haptics.tap()
+                    showGuideDialog = false
+                },
                 role = GlassDialogButtonRole.Primary,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -661,7 +698,10 @@ fun SyncScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     GlassDialogButton(
-                        onClick = { rolePendingRemove = null },
+                        onClick = {
+                            haptics.tap()
+                            rolePendingRemove = null
+                        },
                         role = GlassDialogButtonRole.Normal,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -669,6 +709,7 @@ fun SyncScreen(
                     }
                     GlassDialogButton(
                         onClick = {
+                            haptics.destructive()
                             rolePendingRemove = null
                             onRemoveBoundRole(sessionKey, role)
                         },
@@ -699,7 +740,10 @@ fun SyncScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 GlassDialogButton(
-                    onClick = { sessionPendingLogout = null },
+                    onClick = {
+                        haptics.tap()
+                        sessionPendingLogout = null
+                    },
                     role = GlassDialogButtonRole.Normal,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -707,6 +751,7 @@ fun SyncScreen(
                 }
                 GlassDialogButton(
                     onClick = {
+                        haptics.destructive()
                         sessionPendingLogout = null
                         onRemovePassportSession(pendingLogout.sessionKey)
                     },
@@ -725,6 +770,7 @@ private fun SyncProgressBox(
     uiState: MainUiState,
     onCancelSync: () -> Unit
 ) {
+    val haptics = rememberAppHaptics()
     val progress = uiState.syncProgress
     Column(
         modifier = Modifier
@@ -756,7 +802,10 @@ private fun SyncProgressBox(
         }
         TextButton(
             text = "取消同步",
-            onClick = onCancelSync,
+            onClick = {
+                haptics.tap()
+                onCancelSync()
+            },
             colors = ButtonDefaults.textButtonColors(),
             modifier = Modifier.fillMaxWidth()
         )
@@ -776,6 +825,7 @@ private fun PassportSessionCard(
     onRemoveRole: (BoundGameRole) -> Unit,
     onSyncAll: () -> Unit
 ) {
+    val haptics = rememberAppHaptics()
     val regionColor = GachaColors.HyperBlue
 
     Card(
@@ -807,7 +857,10 @@ private fun PassportSessionCard(
                 }
 
                 IconButton(
-                    onClick = onRefreshRoles,
+                    onClick = {
+                        haptics.tap()
+                        onRefreshRoles()
+                    },
                     enabled = !isSyncing && !isRefreshingRoles
                 ) {
                     Icon(
@@ -817,7 +870,10 @@ private fun PassportSessionCard(
                     )
                 }
                 IconButton(
-                    onClick = onLogout,
+                    onClick = {
+                        haptics.tap()
+                        onLogout()
+                    },
                     enabled = !isSyncing
                 ) {
                     Icon(
@@ -888,7 +944,10 @@ private fun PassportSessionCard(
                             supportsDirectSync -> {
                                 TextButton(
                                     text = "一键同步",
-                                    onClick = { onSyncRole(role) },
+                                    onClick = {
+                                        haptics.confirm()
+                                        onSyncRole(role)
+                                    },
                                     enabled = !isSyncing,
                                     colors = ButtonDefaults.textButtonColors()
                                 )
@@ -897,7 +956,10 @@ private fun PassportSessionCard(
                             canUseCloudSync -> {
                                 TextButton(
                                     text = "云游戏同步",
-                                    onClick = { onUseCloudSyncForRole(CloudGameTarget.STAR_RAIL) },
+                                    onClick = {
+                                        haptics.tap()
+                                        onUseCloudSyncForRole(CloudGameTarget.STAR_RAIL)
+                                    },
                                     enabled = !isSyncing,
                                     colors = ButtonDefaults.textButtonColors()
                                 )
@@ -906,14 +968,20 @@ private fun PassportSessionCard(
                             else -> {
                                 TextButton(
                                     text = "链接同步",
-                                    onClick = { onUseUrlSyncForRole(role) },
+                                    onClick = {
+                                        haptics.tap()
+                                        onUseUrlSyncForRole(role)
+                                    },
                                     enabled = !isSyncing,
                                     colors = ButtonDefaults.textButtonColors()
                                 )
                             }
                         }
                         IconButton(
-                            onClick = { onRemoveRole(role) },
+                            onClick = {
+                                haptics.tap()
+                                onRemoveRole(role)
+                            },
                             enabled = !isSyncing
                         ) {
                             Icon(
@@ -929,7 +997,10 @@ private fun PassportSessionCard(
                 if (syncableRoles.size > 1) {
                     TextButton(
                         text = "一键同步全部 ${syncableRoles.size} 个可用角色",
-                        onClick = onSyncAll,
+                        onClick = {
+                            haptics.confirm()
+                            onSyncAll()
+                        },
                         enabled = !isSyncing,
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = Modifier.fillMaxWidth()

@@ -58,6 +58,7 @@ fun GeetestVerifyWebViewDialog(
     if (challenge == null) return
 
     val uriHandler = LocalUriHandler.current
+    val haptics = rememberAppHaptics()
     val validTokens = remember(challenge.gt, challenge.challenge) {
         SAFE_GEETEST_TOKEN.matches(challenge.gt) && SAFE_GEETEST_TOKEN.matches(challenge.challenge)
     }
@@ -180,6 +181,7 @@ fun GeetestVerifyWebViewDialog(
                         TextButton(
                             text = "官方网页",
                             onClick = {
+                                haptics.tap()
                                 val opened = runCatching { uriHandler.openUri(fallbackUrl) }.isSuccess
                                 if (opened) {
                                     onDismiss()
@@ -192,7 +194,10 @@ fun GeetestVerifyWebViewDialog(
                     }
                     TextButton(
                         text = "取消",
-                        onClick = onDismiss,
+                        onClick = {
+                            haptics.tap()
+                            onDismiss()
+                        },
                         colors = ButtonDefaults.textButtonColors()
                     )
                 }
@@ -218,6 +223,7 @@ fun GeetestVerifyWebViewDialog(
                         TextButton(
                             text = "打开官方网页",
                             onClick = {
+                                haptics.tap()
                                 val opened = runCatching { uriHandler.openUri(fallbackUrl) }.isSuccess
                                 if (opened) {
                                     onDismiss()

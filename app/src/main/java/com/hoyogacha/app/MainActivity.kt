@@ -25,6 +25,7 @@ import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import com.hoyogacha.app.ui.components.AppIcons
 import com.hoyogacha.app.ui.components.GeetestVerifyWebViewDialog
+import com.hoyogacha.app.ui.components.rememberAppHaptics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -36,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -60,6 +62,8 @@ import com.hoyogacha.app.ui.theme.HoYoGachaTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -180,6 +184,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptics = rememberAppHaptics()
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -197,12 +202,27 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
     val currentTab = AppTab.entries[pagerState.currentPage]
     var pendingExportAll by remember { mutableStateOf(false) }
     var dockNavJob by remember { mutableStateOf<Job?>(null) }
+    var lastHapticPage by remember { mutableIntStateOf(0) }
 
     fun animateDockTo(targetIndex: Int) {
+        lastHapticPage = targetIndex
         dockNavJob?.cancel()
         dockNavJob = coroutineScope.launch {
             pagerState.springAnimateToPage(targetIndex)
         }
+    }
+
+    // Subtle tick when the user finishes swiping to another tab by finger (skip programmatic dock jumps)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { page ->
+                if (page != lastHapticPage) {
+                    lastHapticPage = page
+                    haptics.tick()
+                }
+            }
     }
 
     // Cold-start optimization: render ONLY the first screen on Frame 1, then warm adjacent tab after idle
@@ -366,6 +386,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
     val dockedBarBlurSupported = remember { isRuntimeShaderSupported() }
 
     fun handleDockSelect(idx: Int) {
+        haptics.tick()
         val now = SystemClock.elapsedRealtime()
         if (idx != pagerState.targetPage) {
             lastDockTapIndex = idx
