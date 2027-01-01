@@ -8,10 +8,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 enum class UigfExportVersion(
     val versionString: String,
@@ -37,7 +36,7 @@ enum class UigfExportVersion(
 
 @Serializable
 data class UigfV4Document(
-    val info: UigfV4Info,
+    val info: UigfV4Info = UigfV4Info(),
     val hk4e: List<UigfV4Hk4eAccount>? = null,
     val hkrpg: List<UigfV4HkrpgAccount>? = null,
     val nap: List<UigfV4NapAccount>? = null,
@@ -48,7 +47,7 @@ data class UigfV4Document(
 @Serializable
 data class UigfV4Info(
     @SerialName("export_timestamp")
-    val exportTimestamp: JsonPrimitive,
+    val exportTimestamp: JsonPrimitive = JsonPrimitive(0),
     @SerialName("export_app")
     val exportApp: String = "HoYo Wish",
     @SerialName("export_app_version")
@@ -58,36 +57,36 @@ data class UigfV4Info(
 
 @Serializable
 data class UigfV4Hk4eAccount(
-    val uid: JsonPrimitive,
+    val uid: JsonPrimitive = JsonNull,
     val timezone: Int = 8,
     val lang: String = "zh-cn",
-    val list: List<UigfV4Hk4eItem>
+    val list: List<UigfV4Hk4eItem> = emptyList()
 )
 
 @Serializable
 data class UigfV4Hk4eItem(
     @SerialName("uigf_gacha_type")
-    val uigfGachaType: String,
+    val uigfGachaType: String = "",
     @SerialName("gacha_type")
-    val gachaType: String,
+    val gachaType: String = "",
     @SerialName("item_id")
     val itemId: String = "",
     val count: String = "1",
-    val time: String,
+    val time: String = "",
     val name: String = "",
     @SerialName("item_type")
     val itemType: String = "",
     @SerialName("rank_type")
     val rankType: String = "",
-    val id: String
+    val id: String = ""
 )
 
 @Serializable
 data class UigfV4HkrpgAccount(
-    val uid: JsonPrimitive,
+    val uid: JsonPrimitive = JsonNull,
     val timezone: Int = 8,
     val lang: String = "zh-cn",
-    val list: List<UigfV4HkrpgItem>
+    val list: List<UigfV4HkrpgItem> = emptyList()
 )
 
 @Serializable
@@ -95,25 +94,25 @@ data class UigfV4HkrpgItem(
     @SerialName("gacha_id")
     val gachaId: String = "",
     @SerialName("gacha_type")
-    val gachaType: String,
+    val gachaType: String = "",
     @SerialName("item_id")
     val itemId: String = "",
     val count: String = "1",
-    val time: String,
+    val time: String = "",
     val name: String = "",
     @SerialName("item_type")
     val itemType: String = "",
     @SerialName("rank_type")
     val rankType: String = "",
-    val id: String
+    val id: String = ""
 )
 
 @Serializable
 data class UigfV4NapAccount(
-    val uid: JsonPrimitive,
+    val uid: JsonPrimitive = JsonNull,
     val timezone: Int = 8,
     val lang: String = "zh-cn",
-    val list: List<UigfV4NapItem>
+    val list: List<UigfV4NapItem> = emptyList()
 )
 
 @Serializable
@@ -121,30 +120,30 @@ data class UigfV4NapItem(
     @SerialName("gacha_id")
     val gachaId: String = "",
     @SerialName("gacha_type")
-    val gachaType: String,
+    val gachaType: String = "",
     @SerialName("item_id")
     val itemId: String = "",
     val count: String = "1",
-    val time: String,
+    val time: String = "",
     val name: String = "",
     @SerialName("item_type")
     val itemType: String = "",
     @SerialName("rank_type")
     val rankType: String = "",
-    val id: String
+    val id: String = ""
 )
 
 @Serializable
 data class UigfV4Hk4eUgcAccount(
-    val uid: JsonPrimitive,
+    val uid: JsonPrimitive = JsonNull,
     val timezone: Int = 8,
     val lang: String = "zh-cn",
-    val list: List<UigfV4Hk4eUgcItem>
+    val list: List<UigfV4Hk4eUgcItem> = emptyList()
 )
 
 @Serializable
 data class UigfV4Hk4eUgcItem(
-    val id: String,
+    val id: String = "",
     @SerialName("schedule_id")
     val scheduleId: String = "0",
     @SerialName("item_type")
@@ -155,21 +154,21 @@ data class UigfV4Hk4eUgcItem(
     val itemName: String = "",
     @SerialName("rank_type")
     val rankType: String = "",
-    val time: String,
+    val time: String = "",
     @SerialName("op_gacha_type")
-    val opGachaType: String
+    val opGachaType: String = ""
 )
 
 // Legacy single-game UIGF v2/v3 & SRGF v1 import compatibility
 @Serializable
 private data class LegacyUigfDocument(
-    val info: LegacyUigfInfo,
+    val info: LegacyUigfInfo = LegacyUigfInfo(),
     val list: List<LegacyUigfItem> = emptyList()
 )
 
 @Serializable
 private data class LegacyUigfInfo(
-    val uid: String = "",
+    val uid: JsonPrimitive = JsonNull,
     val lang: String = "zh-cn",
     @SerialName("region_time_zone")
     val regionTimeZone: Int = 8,
@@ -352,22 +351,17 @@ object UigfV4Codec {
         return prettyJson.encodeToString(doc)
     }
 
+    internal enum class DetectedFormat {
+        V4,
+        LEGACY,
+        UNSUPPORTED
+    }
+
     fun importFromJson(rawJson: String): Result<List<ImportedAccountBundle>> = runCatching {
-        val rootElement = tolerantJson.parseToJsonElement(rawJson)
-        val rootObj = rootElement.jsonObject
-
-        val isV4 = rootObj.containsKey("hk4e") ||
-            rootObj.containsKey("hkrpg") ||
-            rootObj.containsKey("nap") ||
-            rootObj.containsKey("hk4e_ugc") ||
-            extractInfoVersion(rootObj).startsWith("v4")
-
-        val bundles = if (isV4) {
-            parseV4(rawJson)
-        } else if (rootObj.containsKey("list") && rootObj.containsKey("info")) {
-            parseLegacy(rawJson)
-        } else {
-            throw IllegalArgumentException(
+        val bundles = when (detectJsonFormat(rawJson)) {
+            DetectedFormat.V4 -> parseV4(rawJson)
+            DetectedFormat.LEGACY -> parseLegacy(rawJson)
+            DetectedFormat.UNSUPPORTED -> throw IllegalArgumentException(
                 "不支持的 JSON 格式，请选择标准的 UIGF v4.2 / v4.1 / v4.0 / v3.0 或 SRGF v1.0 抽卡记录文件"
             )
         }
@@ -379,11 +373,178 @@ object UigfV4Codec {
         bundles
     }
 
-    private fun extractInfoVersion(rootObj: JsonObject): String {
-        return try {
-            rootObj["info"]?.jsonObject?.get("version")?.jsonPrimitive?.content?.lowercase().orEmpty()
-        } catch (_: Exception) {
-            ""
+    /**
+     * Scans only top-level keys of the JSON object without allocating a full JsonElement DOM tree.
+     * Avoids holding both a 100+ MB DOM and decoded DTOs in memory during large 25 MB UIGF imports.
+     */
+    internal fun detectJsonFormat(rawJson: String): DetectedFormat {
+        val len = rawJson.length
+        var i = skipWhitespace(rawJson, 0)
+        // Strip optional UTF-8 BOM
+        if (i < len && rawJson[i] == '\uFEFF') {
+            i = skipWhitespace(rawJson, i + 1)
+        }
+        if (i >= len || rawJson[i] != '{') {
+            return DetectedFormat.UNSUPPORTED
+        }
+        i = skipWhitespace(rawJson, i + 1)
+        var hasInfo = false
+        var hasList = false
+        var infoVersionIsV4 = false
+
+        while (i < len && rawJson[i] != '}') {
+            if (rawJson[i] == ',') {
+                i = skipWhitespace(rawJson, i + 1)
+                continue
+            }
+            if (rawJson[i] != '"') return DetectedFormat.UNSUPPORTED
+            val (key, afterKey) = readJsonString(rawJson, i) ?: return DetectedFormat.UNSUPPORTED
+            i = skipWhitespace(rawJson, afterKey)
+            if (i >= len || rawJson[i] != ':') return DetectedFormat.UNSUPPORTED
+            i = skipWhitespace(rawJson, i + 1)
+            val valueStart = i
+            val valueEnd = skipJsonValue(rawJson, valueStart) ?: return DetectedFormat.UNSUPPORTED
+
+            when (key) {
+                "hk4e", "hkrpg", "nap", "hk4e_ugc" -> return DetectedFormat.V4
+                "list" -> hasList = true
+                "info" -> {
+                    hasInfo = true
+                    if (valueStart < valueEnd && rawJson[valueStart] == '{') {
+                        val infoSnippet = rawJson.substring(valueStart, valueEnd)
+                        if (V4_VERSION_REGEX.containsMatchIn(infoSnippet)) {
+                            infoVersionIsV4 = true
+                        }
+                    }
+                }
+            }
+            i = skipWhitespace(rawJson, valueEnd)
+        }
+
+        return when {
+            infoVersionIsV4 -> DetectedFormat.V4
+            hasInfo && hasList -> DetectedFormat.LEGACY
+            else -> DetectedFormat.UNSUPPORTED
+        }
+    }
+
+    private val V4_VERSION_REGEX = Regex(""""version"\s*:\s*"v4""", RegexOption.IGNORE_CASE)
+
+    private fun skipWhitespace(s: String, start: Int): Int {
+        var i = start
+        val len = s.length
+        while (i < len) {
+            when (s[i]) {
+                ' ', '\t', '\r', '\n' -> i++
+                else -> return i
+            }
+        }
+        return i
+    }
+
+    private fun readJsonString(s: String, start: Int): Pair<String, Int>? {
+        val len = s.length
+        if (start >= len || s[start] != '"') return null
+        val sb = StringBuilder()
+        var i = start + 1
+        while (i < len) {
+            val c = s[i]
+            if (c == '\\') {
+                if (i + 1 >= len) return null
+                val next = s[i + 1]
+                when (next) {
+                    '"', '\\', '/' -> {
+                        sb.append(next)
+                        i += 2
+                    }
+                    'b' -> {
+                        sb.append('\b')
+                        i += 2
+                    }
+                    'f' -> {
+                        sb.append('\u000C')
+                        i += 2
+                    }
+                    'n' -> {
+                        sb.append('\n')
+                        i += 2
+                    }
+                    'r' -> {
+                        sb.append('\r')
+                        i += 2
+                    }
+                    't' -> {
+                        sb.append('\t')
+                        i += 2
+                    }
+                    'u' -> {
+                        if (i + 6 > len) return null
+                        val code = s.substring(i + 2, i + 6).toIntOrNull(16) ?: return null
+                        sb.append(code.toChar())
+                        i += 6
+                    }
+                    else -> return null
+                }
+            } else if (c == '"') {
+                return sb.toString() to (i + 1)
+            } else {
+                sb.append(c)
+                i++
+            }
+        }
+        return null
+    }
+
+    private fun skipJsonString(s: String, start: Int): Int? {
+        val len = s.length
+        var i = start + 1
+        while (i < len) {
+            val c = s[i]
+            if (c == '\\') {
+                i += 2
+            } else if (c == '"') {
+                return i + 1
+            } else {
+                i++
+            }
+        }
+        return null
+    }
+
+    private fun skipJsonValue(s: String, start: Int): Int? {
+        val len = s.length
+        if (start >= len) return null
+        return when (s[start]) {
+            '"' -> skipJsonString(s, start)
+            '{', '[' -> {
+                var depth = 0
+                var i = start
+                while (i < len) {
+                    when (s[i]) {
+                        '"' -> {
+                            i = skipJsonString(s, i) ?: return null
+                            continue
+                        }
+                        '{', '[' -> depth++
+                        '}', ']' -> {
+                            depth--
+                            if (depth == 0) return i + 1
+                        }
+                    }
+                    i++
+                }
+                null
+            }
+            else -> {
+                var i = start
+                while (i < len) {
+                    when (s[i]) {
+                        ',', '}', ']', ' ', '\t', '\r', '\n' -> return i
+                        else -> i++
+                    }
+                }
+                i
+            }
         }
     }
 
@@ -393,7 +554,7 @@ object UigfV4Codec {
         val result = ArrayList<ImportedAccountBundle>()
 
         doc.hk4e.orEmpty().forEach { acc ->
-            val uidStr = acc.uid.content.trim()
+            val uidStr = acc.uid.contentOrNull?.trim().orEmpty()
             if (uidStr.isBlank()) return@forEach
             val records = acc.list.mapNotNull { item ->
                 if (item.id.isBlank()) return@mapNotNull null
@@ -429,7 +590,7 @@ object UigfV4Codec {
         }
 
         doc.hk4eUgc.orEmpty().forEach { acc ->
-            val uidStr = acc.uid.content.trim()
+            val uidStr = acc.uid.contentOrNull?.trim().orEmpty()
             if (uidStr.isBlank()) return@forEach
             val records = acc.list.mapNotNull { item ->
                 if (item.id.isBlank()) return@mapNotNull null
@@ -464,7 +625,7 @@ object UigfV4Codec {
         }
 
         doc.hkrpg.orEmpty().forEach { acc ->
-            val uidStr = acc.uid.content.trim()
+            val uidStr = acc.uid.contentOrNull?.trim().orEmpty()
             if (uidStr.isBlank()) return@forEach
             val records = acc.list.mapNotNull { item ->
                 if (item.id.isBlank()) return@mapNotNull null
@@ -499,7 +660,7 @@ object UigfV4Codec {
         }
 
         doc.nap.orEmpty().forEach { acc ->
-            val uidStr = acc.uid.content.trim()
+            val uidStr = acc.uid.contentOrNull?.trim().orEmpty()
             if (uidStr.isBlank()) return@forEach
             val records = acc.list.mapNotNull { item ->
                 if (item.id.isBlank()) return@mapNotNull null
@@ -538,7 +699,8 @@ object UigfV4Codec {
 
     private fun parseLegacy(rawJson: String): List<ImportedAccountBundle> {
         val doc = tolerantJson.decodeFromString<LegacyUigfDocument>(rawJson)
-        if (doc.info.uid.isBlank()) {
+        val uidStr = doc.info.uid.contentOrNull?.trim().orEmpty()
+        if (uidStr.isBlank()) {
             throw IllegalArgumentException("旧版 UIGF/SRGF 文件缺少 UID 信息")
         }
         val game = if (!doc.info.srgfVersion.isNullOrBlank()) {
@@ -553,7 +715,7 @@ object UigfV4Codec {
             GachaRecordEntity(
                 id = item.id,
                 gameCode = game.code,
-                uid = doc.info.uid,
+                uid = uidStr,
                 gachaType = rawType,
                 uigfGachaType = normType,
                 gachaId = item.gachaId,
@@ -571,7 +733,7 @@ object UigfV4Codec {
             ImportedAccountBundle(
                 account = GachaAccountEntity(
                     gameCode = game.code,
-                    uid = doc.info.uid,
+                    uid = uidStr,
                     lang = doc.info.lang.ifBlank { "zh-cn" },
                     lastSyncTime = System.currentTimeMillis(),
                     timezoneOffset = doc.info.regionTimeZone

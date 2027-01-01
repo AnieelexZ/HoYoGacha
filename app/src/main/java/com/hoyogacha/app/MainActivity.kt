@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -23,20 +24,27 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import com.hoyogacha.app.domain.UigfExportVersion
+import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.ui.components.AppIcons
 import com.hoyogacha.app.ui.components.GeetestVerifyWebViewDialog
+import com.hoyogacha.app.ui.components.LocalAnimatorDurationScale
+import com.hoyogacha.app.ui.components.LocalAppHaptics
 import com.hoyogacha.app.ui.components.StartupReveal
-import com.hoyogacha.app.ui.components.rememberAppHaptics
+import com.hoyogacha.app.ui.components.readSystemAnimatorDurationScale
+import com.hoyogacha.app.ui.components.rememberRootAppHaptics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -185,12 +193,21 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val haptics = rememberAppHaptics()
+    val haptics = rememberRootAppHaptics()
+    var animatorDurationScale by remember { mutableFloatStateOf(readSystemAnimatorDurationScale(context)) }
 
-    DisposableEffect(lifecycleOwner, viewModel) {
+    DisposableEffect(lifecycleOwner, viewModel, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                viewModel.persistDailyNotesSnapshot()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    animatorDurationScale = readSystemAnimatorDurationScale(context)
+                }
+
+                Lifecycle.Event.ON_STOP -> {
+                    viewModel.persistDailyNotesSnapshot()
+                }
+
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -201,7 +218,10 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { AppTab.entries.size })
     val currentTab = AppTab.entries[pagerState.currentPage]
-    var pendingExportAll by remember { mutableStateOf(false) }
+    var pendingExportAll by rememberSaveable { mutableStateOf(false) }
+    var pendingExportGameCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingExportUid by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingExportVersionName by rememberSaveable { mutableStateOf(UigfExportVersion.V4_2.name) }
     var dockNavJob by remember { mutableStateOf<Job?>(null) }
     var lastHapticPage by remember { mutableIntStateOf(0) }
     var programmaticTargetPage by remember { mutableIntStateOf(-1) }
@@ -350,8 +370,19 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
         if (uri != null) {
+            val exportAll = pendingExportAll
+            val exportGame = pendingExportGameCode?.let { GameType.fromCode(it) }
+            val exportUid = pendingExportUid
+            val exportVersion = UigfExportVersion.entries.firstOrNull {
+                it.name == pendingExportVersionName
+            } ?: uiState.uigfExportVersion
             coroutineScope.launch {
-                val exportResult = viewModel.buildExportJson(exportAll = pendingExportAll)
+                val exportResult = viewModel.buildExportJson(
+                    exportAll = exportAll,
+                    targetGame = exportGame,
+                    targetUid = exportUid,
+                    version = exportVersion
+                )
                 exportResult.onSuccess { jsonContent ->
                     val writeOk = withContext(Dispatchers.IO) {
                         try {
@@ -364,7 +395,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                         }
                     }
                     if (writeOk) {
-                        viewModel.notifyMessage("UIGF ${uiState.uigfExportVersion.versionString} JSON 导出成功")
+                        viewModel.notifyMessage("UIGF ${exportVersion.versionString} JSON 导出成功")
                     } else {
                         withContext(Dispatchers.IO) {
                             runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
@@ -454,7 +485,11 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
         }
     }
 
-    HoYoGachaTheme {
+    CompositionLocalProvider(
+        LocalAppHaptics provides haptics,
+        LocalAnimatorDurationScale provides animatorDurationScale
+    ) {
+        HoYoGachaTheme {
         val backdrop = rememberLayerBackdrop(
             backgroundColor = MiuixTheme.colorScheme.surface
         )
@@ -547,6 +582,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             onSelectAccount = viewModel::selectAccount,
                             onSearchQueryChange = viewModel::updateSearchQuery,
                             onBannerFilterChange = viewModel::updateBannerFilter,
+                            onInspectBannerRecords = viewModel::openBannerRecords,
                             onRankFilterChange = viewModel::updateRankFilter,
                             onItemTypeFilterChange = viewModel::updateItemTypeFilter,
                             onToggleSortOrder = viewModel::toggleSortOrder,
@@ -564,7 +600,15 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             onStartCnQrLogin = viewModel::startCnQrLogin,
                             onCancelQrLogin = viewModel::cancelQrLogin,
                             onRefreshPassportRoles = viewModel::refreshPassportRoles,
-                            onRemovePassportSession = viewModel::removePassportSession,
+                            onRemovePassportSession = { sessionKey ->
+                                viewModel.removePassportSession(sessionKey)
+                                try {
+                                    val cookieManager = CookieManager.getInstance()
+                                    cookieManager.removeAllCookies(null)
+                                    cookieManager.flush()
+                                } catch (_: Exception) {
+                                }
+                            },
                             onRemoveBoundRole = viewModel::removeBoundRole,
                             onSyncBoundRole = viewModel::syncBoundRole,
                             onSyncAllBoundRoles = viewModel::syncAllBoundRoles,
@@ -607,6 +651,9 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             },
                             onRequestExportCurrentJson = {
                                 pendingExportAll = false
+                                pendingExportGameCode = uiState.selectedGame.code
+                                pendingExportUid = uiState.selectedAccount?.uid
+                                pendingExportVersionName = uiState.uigfExportVersion.name
                                 val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                                 val uid = uiState.selectedAccount?.uid ?: "account"
                                 val ver = uiState.uigfExportVersion.versionString
@@ -614,6 +661,9 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             },
                             onRequestExportAllJson = {
                                 pendingExportAll = true
+                                pendingExportGameCode = null
+                                pendingExportUid = null
+                                pendingExportVersionName = uiState.uigfExportVersion.name
                                 val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                                 val ver = uiState.uigfExportVersion.versionString
                                 exportLauncher.launch("uigf_${ver}_all_games_$stamp.json")
@@ -634,6 +684,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                     onDismiss = viewModel::cancelGeetestChallenge
                 )
             }
+        }
         }
     }
 }

@@ -386,12 +386,16 @@ fun ProfileScreen(
     }
 
     // Dialog: Rename account
-    val activeRename = renameTarget
-    val renameState = remember(activeRename) {
+    var cachedRenameTarget by remember { mutableStateOf<GachaAccountEntity?>(null) }
+    if (renameTarget != null) {
+        cachedRenameTarget = renameTarget
+    }
+    val activeRename = renameTarget ?: cachedRenameTarget
+    val renameState = remember(renameTarget?.gameCode, renameTarget?.uid) {
         TextFieldState(initialText = activeRename?.nickname.orEmpty())
     }
     GlassDialog(
-        show = activeRename != null,
+        show = renameTarget != null,
         backdrop = backdrop,
         title = "修改账号备注",
         summary = activeRename?.let { "UID ${it.uid}" },
@@ -422,7 +426,7 @@ fun ProfileScreen(
                 GlassDialogButton(
                     onClick = {
                         haptics.confirm()
-                        activeRename?.let { target ->
+                        renameTarget?.let { target ->
                             onRenameAccount(
                                 GameType.fromCode(target.gameCode),
                                 target.uid,
@@ -441,9 +445,13 @@ fun ProfileScreen(
     }
 
     // Dialog: Confirm delete account
-    val activeDelete = deleteTarget
+    var cachedDeleteTarget by remember { mutableStateOf<GachaAccountEntity?>(null) }
+    if (deleteTarget != null) {
+        cachedDeleteTarget = deleteTarget
+    }
+    val activeDelete = deleteTarget ?: cachedDeleteTarget
     GlassDialog(
-        show = activeDelete != null,
+        show = deleteTarget != null,
         backdrop = backdrop,
         title = "删除账号记录",
         summary = activeDelete?.let { target ->
@@ -469,7 +477,7 @@ fun ProfileScreen(
             GlassDialogButton(
                 onClick = {
                     haptics.destructive()
-                    activeDelete?.let { target ->
+                    deleteTarget?.let { target ->
                         onDeleteAccount(GameType.fromCode(target.gameCode), target.uid)
                     }
                     deleteTarget = null

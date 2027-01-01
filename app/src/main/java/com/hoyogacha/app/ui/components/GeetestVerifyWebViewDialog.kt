@@ -3,8 +3,11 @@ package com.hoyogacha.app.ui.components
 import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -18,8 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -32,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hoyogacha.app.model.GeetestChallengeRequest
 import com.hoyogacha.app.model.GeetestProof
 import com.hoyogacha.app.ui.theme.GachaColors
@@ -40,6 +48,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.util.concurrent.atomic.AtomicBoolean
 
 private val SAFE_GEETEST_TOKEN = Regex("^[A-Za-z0-9_-]{8,128}$")
 private val ALLOWED_VERIFY_HOSTS = listOf("geetest.com", "mihoyo.com", "miyoushe.com")
@@ -58,11 +67,13 @@ fun GeetestVerifyWebViewDialog(
     if (challenge == null) return
 
     val uriHandler = LocalUriHandler.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = rememberAppHaptics()
     val validTokens = remember(challenge.gt, challenge.challenge) {
         SAFE_GEETEST_TOKEN.matches(challenge.gt) && SAFE_GEETEST_TOKEN.matches(challenge.challenge)
     }
     var hasDispatched by remember(challenge.targetKey, challenge.challenge) { mutableStateOf(false) }
+    var retryNonce by remember(challenge.targetKey, challenge.challenge) { mutableIntStateOf(0) }
     var loadError by remember(challenge.targetKey, challenge.challenge) {
         mutableStateOf(if (validTokens) null else "安全验证参数格式异常，请取消后重试或打开官方网页。")
     }
@@ -218,28 +229,61 @@ fun GeetestVerifyWebViewDialog(
                         style = MiuixTheme.textStyles.body2,
                         color = GachaColors.UnluckyCoral
                     )
-                    val fallbackUrl = challenge.fallbackWebUrl
-                    if (!fallbackUrl.isNullOrBlank()) {
-                        TextButton(
-                            text = "打开官方网页",
-                            onClick = {
-                                haptics.tap()
-                                val opened = runCatching { uriHandler.openUri(fallbackUrl) }.isSuccess
-                                if (opened) {
-                                    onDismiss()
-                                } else {
-                                    loadError = "未找到可用的浏览器应用，请检查系统浏览器设置"
-                                }
-                            },
-                            colors = ButtonDefaults.textButtonColorsPrimary()
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (validTokens) {
+                            TextButton(
+                                text = "重新加载",
+                                onClick = {
+                                    haptics.tap()
+                                    loadError = null
+                                    retryNonce += 1
+                                },
+                                colors = ButtonDefaults.textButtonColorsPrimary()
+                            )
+                        }
+                        val fallbackUrl = challenge.fallbackWebUrl
+                        if (!fallbackUrl.isNullOrBlank()) {
+                            TextButton(
+                                text = "打开官方网页",
+                                onClick = {
+                                    haptics.tap()
+                                    val opened = runCatching { uriHandler.openUri(fallbackUrl) }.isSuccess
+                                    if (opened) {
+                                        onDismiss()
+                                    } else {
+                                        loadError = "未找到可用的浏览器应用，请检查系统浏览器设置"
+                                    }
+                                },
+                                colors = ButtonDefaults.textButtonColors()
+                            )
+                        }
                     }
                 }
             } else {
                 val mainHandler = remember { Handler(Looper.getMainLooper()) }
                 val latestOnProofReady by rememberUpdatedState(onProofReady)
                 val latestOnDismiss by rememberUpdatedState(onDismiss)
-                key(challenge.targetKey, challenge.challenge) {
+                key(challenge.targetKey, challenge.challenge, retryNonce) {
+                    val released = remember { AtomicBoolean(false) }
+                    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+                    DisposableEffect(lifecycleOwner) {
+                        val observer = LifecycleEventObserver { _, event ->
+                            val wv = webViewRef ?: return@LifecycleEventObserver
+                            when (event) {
+                                Lifecycle.Event.ON_PAUSE -> try { wv.onPause() } catch (_: Exception) {}
+                                Lifecycle.Event.ON_RESUME -> try { wv.onResume() } catch (_: Exception) {}
+                                else -> Unit
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose {
+                            lifecycleOwner.lifecycle.removeObserver(observer)
+                            released.set(true)
+                            mainHandler.removeCallbacksAndMessages(null)
+                        }
+                    }
+
                     AndroidView(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -267,19 +311,56 @@ fun GeetestVerifyWebViewDialog(
                                         }
                                         return scheme != "https" || !hostAllowed
                                     }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?
+                                    ) {
+                                        super.onReceivedError(view, request, error)
+                                        if (request?.isForMainFrame == true && !released.get()) {
+                                            loadError = "验证页面加载失败，请检查网络后重试或打开官方网页"
+                                        }
+                                    }
+
+                                    override fun onRenderProcessGone(
+                                        view: WebView?,
+                                        detail: RenderProcessGoneDetail?
+                                    ): Boolean {
+                                        released.set(true)
+                                        mainHandler.post {
+                                            webViewRef = null
+                                            if (!hasDispatched) {
+                                                loadError = "验证渲染进程异常中断，请点击重新加载或打开官方网页"
+                                            }
+                                        }
+                                        return true
+                                    }
                                 }
                                 addJavascriptInterface(
                                     object {
                                         @JavascriptInterface
-                                        fun onSuccess(resChallenge: String, validate: String, seccode: String) {
+                                        fun onSuccess(
+                                            resChallenge: String?,
+                                            validate: String?,
+                                            seccode: String?
+                                        ) {
+                                            if (released.get()) return
+                                            val safeValidate = validate.orEmpty()
+                                            val safeSeccode = seccode.orEmpty()
+                                            val safeChallenge = resChallenge.orEmpty()
                                             mainHandler.post {
-                                                if (!hasDispatched && validate.isNotBlank() && seccode.isNotBlank()) {
+                                                if (!released.get() &&
+                                                    !hasDispatched &&
+                                                    safeValidate.isNotBlank() &&
+                                                    safeSeccode.isNotBlank()
+                                                ) {
                                                     hasDispatched = true
                                                     latestOnProofReady(
                                                         GeetestProof(
-                                                            challenge = resChallenge.ifBlank { challenge.challenge },
-                                                            validate = validate,
-                                                            seccode = seccode
+                                                            challenge = safeChallenge.ifBlank { challenge.challenge },
+                                                            validate = safeValidate,
+                                                            seccode = safeSeccode
                                                         )
                                                     )
                                                 }
@@ -288,18 +369,21 @@ fun GeetestVerifyWebViewDialog(
 
                                         @JavascriptInterface
                                         fun onClose() {
+                                            if (released.get()) return
                                             mainHandler.post {
-                                                if (!hasDispatched) {
+                                                if (!released.get() && !hasDispatched) {
                                                     latestOnDismiss()
                                                 }
                                             }
                                         }
 
                                         @JavascriptInterface
-                                        fun onError(message: String) {
+                                        fun onError(message: String?) {
+                                            if (released.get()) return
+                                            val safeMessage = message.orEmpty()
                                             mainHandler.post {
-                                                if (!hasDispatched) {
-                                                    loadError = message.ifBlank { "验证加载失败，请稍后重试" }
+                                                if (!released.get() && !hasDispatched) {
+                                                    loadError = safeMessage.ifBlank { "验证加载失败，请稍后重试" }
                                                 }
                                             }
                                         }
@@ -313,16 +397,21 @@ fun GeetestVerifyWebViewDialog(
                                     "UTF-8",
                                     null
                                 )
+                                webViewRef = this
                             }
                         },
                         onRelease = { webView ->
+                            released.set(true)
                             mainHandler.removeCallbacksAndMessages(null)
+                            webViewRef = null
                             try {
+                                webView.onPause()
                                 webView.removeJavascriptInterface("HoYoBridge")
                                 webView.stopLoading()
                                 webView.loadUrl("about:blank")
                                 webView.webChromeClient = null
                                 webView.webViewClient = WebViewClient()
+                                (webView.parent as? ViewGroup)?.removeView(webView)
                                 webView.removeAllViews()
                                 webView.destroy()
                             } catch (_: Exception) {

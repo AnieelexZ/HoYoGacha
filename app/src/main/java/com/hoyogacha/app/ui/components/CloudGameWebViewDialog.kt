@@ -13,7 +13,9 @@ import android.view.KeyEvent
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -64,6 +66,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hoyogacha.app.data.remote.CloudGameTarget
 import com.hoyogacha.app.data.remote.CloudGameUrlExtractor
 import kotlinx.coroutines.delay
@@ -107,6 +112,7 @@ private fun CloudGameWebViewContent(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = rememberAppHaptics()
     val activity = context as? Activity
     val dialogWindow = (view.parent as? DialogWindowProvider)?.window
@@ -114,10 +120,12 @@ private fun CloudGameWebViewContent(
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentOnUrlCaptured by rememberUpdatedState(onUrlCaptured)
     val capturedOnce = remember(target) { AtomicBoolean(false) }
+    val released = remember(target) { AtomicBoolean(false) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loadProgress by remember { mutableIntStateOf(0) }
+    var pageLoadError by remember(target) { mutableStateOf<String?>(null) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showHintBanner by remember(target) { mutableStateOf(true) }
     var inlineStatusText by remember { mutableStateOf<String?>(null) }
@@ -126,6 +134,22 @@ private fun CloudGameWebViewContent(
         if (inlineStatusText != null) {
             delay(3000L)
             inlineStatusText = null
+        }
+    }
+
+    // Pause/resume WebView media & JS when host activity goes to background (e.g. WeChat/Alipay jump)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            val wv = webViewRef ?: return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> try { wv.onPause() } catch (_: Exception) {}
+                Lifecycle.Event.ON_RESUME -> try { wv.onResume() } catch (_: Exception) {}
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -149,6 +173,7 @@ private fun CloudGameWebViewContent(
         }
 
         onDispose {
+            released.set(true)
             mainHandler.removeCallbacksAndMessages(null)
             activity?.requestedOrientation = prevOrientation
             listOfNotNull(activityController, dialogController).forEach { controller ->
@@ -158,8 +183,10 @@ private fun CloudGameWebViewContent(
     }
 
     fun dispatchCapturedUrl(capturedUrl: String) {
+        if (released.get()) return
         if (capturedOnce.compareAndSet(false, true)) {
             mainHandler.post {
+                if (released.get()) return@post
                 try {
                     CookieManager.getInstance().flush()
                 } catch (_: Exception) {
@@ -171,6 +198,7 @@ private fun CloudGameWebViewContent(
     }
 
     fun inspectCandidateUrl(candidate: String?) {
+        if (released.get()) return
         val extracted = CloudGameUrlExtractor.extractFromWebRequestUrl(candidate, target.gameType)
         if (extracted != null) {
             dispatchCapturedUrl(extracted)
@@ -204,6 +232,7 @@ private fun CloudGameWebViewContent(
         """.trimIndent()
 
         wv.evaluateJavascript(script) { rawResult ->
+            if (released.get()) return@evaluateJavascript
             if (rawResult.isNullOrBlank() || rawResult == "null") {
                 inlineStatusText = "暂未检测到抽卡记录，请先在游戏内打开历史记录并翻页"
                 return@evaluateJavascript
@@ -222,11 +251,7 @@ private fun CloudGameWebViewContent(
     }
 
     BackHandler(enabled = true) {
-        if (showExitConfirm) {
-            showExitConfirm = false
-        } else {
-            showExitConfirm = true
-        }
+        showExitConfirm = !showExitConfirm
     }
 
     Box(
@@ -239,7 +264,7 @@ private fun CloudGameWebViewContent(
             factory = { ctx ->
                 CloudAwareWebView(
                     context = ctx,
-                    onBackRequested = { showExitConfirm = true }
+                    onBackRequested = { showExitConfirm = !showExitConfirm }
                 ).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -270,7 +295,10 @@ private fun CloudGameWebViewContent(
 
                         override fun onPermissionRequest(request: PermissionRequest?) {
                             if (request == null) return
-                            if (!CloudGameUrlExtractor.isTrustedOfficialOriginHost(request.origin?.host)) {
+                            val originScheme = request.origin?.scheme
+                            if (!originScheme.equals("https", ignoreCase = true) ||
+                                !CloudGameUrlExtractor.isTrustedOfficialOriginHost(request.origin?.host)
+                            ) {
                                 request.deny()
                                 return
                             }
@@ -288,12 +316,37 @@ private fun CloudGameWebViewContent(
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             super.onPageStarted(view, url, favicon)
+                            pageLoadError = null
                             inspectCandidateUrl(url)
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             inspectCandidateUrl(url)
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?
+                        ) {
+                            super.onReceivedError(view, request, error)
+                            if (request?.isForMainFrame == true) {
+                                pageLoadError = error?.description?.toString()?.takeIf { it.isNotBlank() }
+                                    ?: "网络连接失败，请检查网络后点击重载"
+                            }
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: WebView?,
+                            detail: RenderProcessGoneDetail?
+                        ): Boolean {
+                            released.set(true)
+                            mainHandler.post {
+                                webViewRef = null
+                                currentOnDismiss()
+                            }
+                            return true
                         }
 
                         override fun doUpdateVisitedHistory(
@@ -340,6 +393,12 @@ private fun CloudGameWebViewContent(
                                     val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
                                         component = null
                                         selector = null
+                                        flags = flags and (
+                                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                                            ).inv()
                                         addCategory(Intent.CATEGORY_BROWSABLE)
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
@@ -362,12 +421,16 @@ private fun CloudGameWebViewContent(
                 }
             },
             onRelease = { webView ->
+                released.set(true)
+                mainHandler.removeCallbacksAndMessages(null)
                 webViewRef = null
                 try {
+                    webView.onPause()
                     webView.stopLoading()
                     webView.loadUrl("about:blank")
                     webView.webChromeClient = null
                     webView.webViewClient = WebViewClient()
+                    (webView.parent as? ViewGroup)?.removeView(webView)
                     webView.removeAllViews()
                     webView.destroy()
                 } catch (_: Exception) {
@@ -387,25 +450,50 @@ private fun CloudGameWebViewContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val hasLoadError = pageLoadError != null
             Box(
                 modifier = Modifier
                     .size(7.dp)
                     .clip(CircleShape)
                     .background(
-                        if (loadProgress in 1..99) Color(0xFFFFC107) else Color(0xFF4CAF50)
+                        when {
+                            hasLoadError -> Color(0xFFFF5252)
+                            loadProgress in 1..99 -> Color(0xFFFFC107)
+                            else -> Color(0xFF4CAF50)
+                        }
                     )
             )
             Text(
-                text = if (loadProgress in 1..99) {
-                    "加载中 $loadProgress%"
-                } else {
-                    "${target.title} · 监听中"
+                text = when {
+                    hasLoadError -> "页面加载失败"
+                    loadProgress in 1..99 -> "加载中 $loadProgress%"
+                    else -> "${target.title} · 监听中"
                 },
                 style = MiuixTheme.textStyles.footnote2,
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (hasLoadError) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.20f))
+                        .clickable {
+                            haptics.tap()
+                            pageLoadError = null
+                            webViewRef?.reload()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "重载",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = Color.White,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .clip(CircleShape)

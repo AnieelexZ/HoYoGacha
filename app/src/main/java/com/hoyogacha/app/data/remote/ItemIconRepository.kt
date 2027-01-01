@@ -4,7 +4,10 @@ import android.content.Context
 import androidx.compose.runtime.Immutable
 import com.hoyogacha.app.BuildConfig
 import com.hoyogacha.app.model.GameType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,7 +52,8 @@ class ItemIconRepository(
     private val _catalog = MutableStateFlow(IconCatalogSnapshot())
     val catalog: StateFlow<IconCatalogSnapshot> = _catalog.asStateFlow()
 
-    val isRefreshing = MutableStateFlow(false)
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     @Volatile
     private var diskCacheLoaded = false
@@ -66,30 +70,30 @@ class ItemIconRepository(
     suspend fun ensureLoaded(forceRefresh: Boolean = false): Result<Int> = withContext(Dispatchers.IO) {
         loadDiskCacheIfNeeded()
         val current = _catalog.value
-        val ageMillis = System.currentTimeMillis() - current.updatedAtMillis
-        if (!forceRefresh && current.updatedAtMillis > 0L &&
-            current.catalogVersion >= CURRENT_CATALOG_VERSION &&
-            ageMillis < CACHE_TTL_MILLIS &&
-            current.genshinByName.isNotEmpty()
-        ) {
+        val nowMillis = System.currentTimeMillis()
+        if (!forceRefresh && isFreshEnoughCache(current, nowMillis)) {
             return@withContext Result.success(totalEntries(current))
         }
 
-        if (isRefreshing.value) {
-            return@withContext Result.success(totalEntries(current))
+        if (!_isRefreshing.compareAndSet(false, true)) {
+            return@withContext Result.success(totalEntries(_catalog.value))
         }
 
-        isRefreshing.value = true
         try {
-            val genshinById = LinkedHashMap<String, String>(current.genshinById)
-            val genshinByName = LinkedHashMap<String, String>(current.genshinByName)
-            val hsrByName = LinkedHashMap<String, String>(current.hsrByName)
-            val zzzById = LinkedHashMap<String, String>(current.zzzById)
-            val zzzByName = LinkedHashMap<String, String>(current.zzzByName)
+            val base = _catalog.value
+            val genshinById = LinkedHashMap<String, String>(base.genshinById)
+            val genshinByName = LinkedHashMap<String, String>(base.genshinByName)
+            val hsrByName = LinkedHashMap<String, String>(base.hsrByName)
+            val zzzById = LinkedHashMap<String, String>(base.zzzById)
+            val zzzByName = LinkedHashMap<String, String>(base.zzzByName)
 
-            val succeededSources = fetchGenshinIndex(genshinById, genshinByName) +
-                fetchHsrIndex(hsrByName) +
-                fetchZzzIndex(zzzById, zzzByName)
+            currentCoroutineContext().ensureActive()
+            val genshinSucceeded = fetchGenshinIndex(genshinById, genshinByName)
+            currentCoroutineContext().ensureActive()
+            val hsrSucceeded = fetchHsrIndex(hsrByName)
+            currentCoroutineContext().ensureActive()
+            val zzzSucceeded = fetchZzzIndex(zzzById, zzzByName)
+            val succeededSources = genshinSucceeded + hsrSucceeded + zzzSucceeded
             if (succeededSources == 0) {
                 return@withContext Result.failure(IOException("无法连接在线图标数据源，请检查网络后重试"))
             }
@@ -106,10 +110,12 @@ class ItemIconRepository(
             saveCachedCatalog(updated)
             _catalog.value = updated
             Result.success(totalEntries(updated))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
-            isRefreshing.value = false
+            _isRefreshing.value = false
         }
     }
 
@@ -319,7 +325,13 @@ class ItemIconRepository(
 
     private fun saveCachedCatalog(snapshot: IconCatalogSnapshot) {
         try {
-            cacheFile.writeText(json.encodeToString(snapshot))
+            val payload = json.encodeToString(snapshot)
+            val tmpFile = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
+            tmpFile.writeText(payload)
+            if (!tmpFile.renameTo(cacheFile)) {
+                cacheFile.writeText(payload)
+                tmpFile.delete()
+            }
         } catch (_: Exception) {
         }
     }
@@ -330,6 +342,31 @@ class ItemIconRepository(
     companion object {
         internal const val CURRENT_CATALOG_VERSION = 2
         private const val CACHE_TTL_MILLIS = 7L * 24 * 3600 * 1000
+        private const val PARTIAL_CACHE_RETRY_MILLIS = 15L * 60 * 1000
+
+        internal fun isFreshEnoughCache(
+            snapshot: IconCatalogSnapshot,
+            nowMillis: Long
+        ): Boolean {
+            if (snapshot.updatedAtMillis <= 0L || snapshot.catalogVersion < CURRENT_CATALOG_VERSION) {
+                return false
+            }
+            val ageMillis = nowMillis - snapshot.updatedAtMillis
+            if (ageMillis < 0L) return false
+            val allGamesPresent = snapshot.genshinByName.isNotEmpty() &&
+                snapshot.hsrByName.isNotEmpty() &&
+                snapshot.zzzById.isNotEmpty()
+            return if (allGamesPresent) {
+                ageMillis < CACHE_TTL_MILLIS
+            } else {
+                // Partial fetch succeeded for only some games: avoid hammering on every frame,
+                // but allow retrying shortly instead of locking empty games for 7 days.
+                val hasAny = snapshot.genshinByName.isNotEmpty() ||
+                    snapshot.hsrByName.isNotEmpty() ||
+                    snapshot.zzzById.isNotEmpty()
+                hasAny && ageMillis < PARTIAL_CACHE_RETRY_MILLIS
+            }
+        }
         private const val ICON_USER_AGENT =
             "HoYoWish/${BuildConfig.VERSION_NAME} (Android; +https://github.com/AnieelexZ/HoYoGacha)"
         private const val HSR_CDN_BASE = "https://cdn.jsdelivr.net/gh/Mar-7th/StarRailRes@master"

@@ -292,11 +292,14 @@ object OffBannerRules {
         val key = game to game.normalizeBannerType(bannerCode)
         val entries = RULES_BY_BANNER[key] ?: return false
         val trimmedId = itemId.trim()
-        val entry = if (trimmedId.isNotBlank()) {
+        val byId = if (trimmedId.isNotBlank() && trimmedId != "0") {
             BY_ID_INDEX[key]?.get(trimmedId)
         } else {
+            null
+        }
+        val entry = byId ?: run {
             val normalizedName = stripBracketsAndLower(itemName)
-            entries.firstOrNull { normalizedName in it.names }
+            if (normalizedName.isBlank()) null else entries.firstOrNull { normalizedName in it.names }
         } ?: return false
 
         val normalizedTime = normalizeTimestamp(pullTime)
@@ -307,16 +310,19 @@ object OffBannerRules {
         }
     }
 
+    private val FULL_TIMESTAMP_REGEX = Regex("""^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$""")
+    private val DATE_ONLY_REGEX = Regex("""^\d{4}-\d{2}-\d{2}$""")
+
     private fun normalizeTimestamp(rawTime: String): String? {
         val cleaned = rawTime.trim()
             .replace('T', ' ')
             .replace('/', '-')
-        val padded = when {
-            cleaned.length == 10 && cleaned[4] == '-' && cleaned[7] == '-' -> "$cleaned 00:00:00"
+        val candidate = when {
+            cleaned.length == 10 && DATE_ONLY_REGEX.matches(cleaned) -> "$cleaned 00:00:00"
             cleaned.length >= 19 -> cleaned.substring(0, 19)
             else -> return null
         }
-        return padded
+        return candidate.takeIf { FULL_TIMESTAMP_REGEX.matches(it) }
     }
 
     private fun stripBracketsAndLower(raw: String): String = raw

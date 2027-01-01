@@ -95,51 +95,124 @@ class PassportSessionStore(context: Context) {
     private val _sessions = MutableStateFlow<List<SavedPassportSession>>(emptyList())
     val sessions: StateFlow<List<SavedPassportSession>> = _sessions.asStateFlow()
 
+    private val lock = Any()
+
     @Volatile
     private var loaded = false
 
-    fun ensureLoaded() {
-        if (loaded) return
-        synchronized(this) {
-            if (loaded) return
-            _sessions.value = readSessionsInternal()
-            loaded = true
+    @Volatile
+    private var readFailedWithStoredPayload = false
+
+    fun ensureLoaded(): Boolean {
+        if (loaded) return true
+        return synchronized(lock) {
+            if (loaded) return@synchronized true
+            when (val result = readSessionsInternal()) {
+                is ReadSessionsResult.Loaded -> {
+                    _sessions.value = result.sessions
+                    readFailedWithStoredPayload = false
+                    loaded = true
+                    true
+                }
+
+                ReadSessionsResult.DecryptFailed -> {
+                    readFailedWithStoredPayload = true
+                    false
+                }
+            }
         }
     }
 
-    fun getOrCreateDeviceId(): String {
+    fun getOrCreateDeviceId(): String = synchronized(lock) {
         val existing = prefs.getString(KEY_DEVICE_ID, null)
-        if (!existing.isNullOrBlank()) return existing
+        if (!existing.isNullOrBlank()) return@synchronized existing
         val created = UUID.randomUUID().toString()
         prefs.edit().putString(KEY_DEVICE_ID, created).apply()
-        return created
+        created
     }
 
-    fun upsertSession(session: SavedPassportSession, preserveHiddenRoles: Boolean = true): Result<Unit> {
-        ensureLoaded()
-        val existing = _sessions.value.firstOrNull { it.sessionKey == session.sessionKey }
-        val mergedHidden = if (preserveHiddenRoles && existing != null) {
-            existing.hiddenRoleKeys + session.hiddenRoleKeys
-        } else {
-            session.hiddenRoleKeys
+    fun upsertSession(session: SavedPassportSession, preserveHiddenRoles: Boolean = true): Result<Unit> =
+        synchronized(lock) {
+            if (!ensureLoaded()) {
+                // Only allow replacing an unreadable ciphertext if the Keystore key itself was
+                // permanently lost (e.g. OS key wipe). If the key still exists, refuse to overwrite
+                // so a transient Keystore error cannot wipe saved sessions.
+                if (getExistingKeyOrNull() != null) {
+                    return@synchronized Result.failure(
+                        IllegalStateException("本地安全加密存储暂时不可用，已中止写入以保护已有凭证")
+                    )
+                }
+                _sessions.value = emptyList()
+                readFailedWithStoredPayload = false
+                loaded = true
+            }
+            val existing = _sessions.value.firstOrNull { it.sessionKey == session.sessionKey }
+            val mergedHidden = if (preserveHiddenRoles && existing != null) {
+                existing.hiddenRoleKeys + session.hiddenRoleKeys
+            } else {
+                session.hiddenRoleKeys
+            }
+            val filteredRoles = session.boundRoles.filterNot { it.roleKey in mergedHidden }
+            val finalSession = session.copy(
+                boundRoles = filteredRoles,
+                hiddenRoleKeys = mergedHidden,
+                updatedAt = System.currentTimeMillis()
+            )
+            val updated = _sessions.value
+                .filterNot { it.sessionKey == session.sessionKey }
+                .plus(finalSession)
+                .sortedByDescending { it.updatedAt }
+            persistSessionsInternal(updated).onSuccess {
+                _sessions.value = updated
+            }
         }
-        val filteredRoles = session.boundRoles.filterNot { it.roleKey in mergedHidden }
-        val finalSession = session.copy(
+
+    /**
+     * Updates an already-stored session without resurrecting one that was logged out concurrently.
+     */
+    fun updateExistingSession(
+        sessionKey: String,
+        preserveHiddenRoles: Boolean = true,
+        transform: (SavedPassportSession) -> SavedPassportSession
+    ): Result<Boolean> = synchronized(lock) {
+        if (!ensureLoaded()) {
+            return@synchronized Result.failure(
+                IllegalStateException("本地安全加密存储暂时不可用，已跳过后台刷新写入")
+            )
+        }
+        val existing = _sessions.value.firstOrNull { it.sessionKey == sessionKey }
+            ?: return@synchronized Result.success(false)
+        val transformed = transform(existing)
+        val mergedHidden = if (preserveHiddenRoles) {
+            existing.hiddenRoleKeys + transformed.hiddenRoleKeys
+        } else {
+            transformed.hiddenRoleKeys
+        }
+        val filteredRoles = transformed.boundRoles.filterNot { it.roleKey in mergedHidden }
+        val finalSession = transformed.copy(
             boundRoles = filteredRoles,
             hiddenRoleKeys = mergedHidden,
             updatedAt = System.currentTimeMillis()
         )
         val updated = _sessions.value
-            .filterNot { it.sessionKey == session.sessionKey }
+            .filterNot { it.sessionKey == sessionKey }
             .plus(finalSession)
             .sortedByDescending { it.updatedAt }
-        return persistSessionsInternal(updated).onSuccess {
+        persistSessionsInternal(updated).map {
             _sessions.value = updated
+            true
         }
     }
 
-    fun removeRoleFromSession(sessionKey: String, roleKey: String): Result<Unit> {
-        ensureLoaded()
+    fun removeRoleFromSession(sessionKey: String, roleKey: String): Result<Unit> = synchronized(lock) {
+        if (!ensureLoaded()) {
+            return@synchronized Result.failure(
+                IllegalStateException("本地安全加密存储暂时不可用，无法移除角色")
+            )
+        }
+        if (_sessions.value.none { it.sessionKey == sessionKey }) {
+            return@synchronized Result.success(Unit)
+        }
         val updated = _sessions.value.map { session ->
             if (session.sessionKey == sessionKey) {
                 session.copy(
@@ -151,13 +224,20 @@ class PassportSessionStore(context: Context) {
                 session
             }
         }
-        return persistSessionsInternal(updated).onSuccess {
+        persistSessionsInternal(updated).onSuccess {
             _sessions.value = updated
         }
     }
 
-    fun clearHiddenRoles(sessionKey: String): Result<Unit> {
-        ensureLoaded()
+    fun clearHiddenRoles(sessionKey: String): Result<Unit> = synchronized(lock) {
+        if (!ensureLoaded()) {
+            return@synchronized Result.failure(
+                IllegalStateException("本地安全加密存储暂时不可用，无法恢复角色")
+            )
+        }
+        if (_sessions.value.none { it.sessionKey == sessionKey }) {
+            return@synchronized Result.success(Unit)
+        }
         val updated = _sessions.value.map { session ->
             if (session.sessionKey == sessionKey) {
                 session.copy(
@@ -168,21 +248,31 @@ class PassportSessionStore(context: Context) {
                 session
             }
         }
-        return persistSessionsInternal(updated).onSuccess {
+        persistSessionsInternal(updated).onSuccess {
             _sessions.value = updated
         }
     }
 
-    fun removeSession(sessionKey: String): Result<Unit> {
-        ensureLoaded()
+    fun removeSession(sessionKey: String): Result<Unit> = synchronized(lock) {
+        if (!ensureLoaded()) {
+            return@synchronized Result.failure(
+                IllegalStateException("本地安全加密存储暂时不可用，无法移除通行证")
+            )
+        }
         val updated = _sessions.value.filterNot { it.sessionKey == sessionKey }
-        return persistSessionsInternal(updated).onSuccess {
+        persistSessionsInternal(updated).onSuccess {
             _sessions.value = updated
         }
     }
 
-    private fun readSessionsInternal(): List<SavedPassportSession> {
-        val stored = prefs.getString(KEY_SESSIONS_ENC, null) ?: return emptyList()
+    private sealed interface ReadSessionsResult {
+        data class Loaded(val sessions: List<SavedPassportSession>) : ReadSessionsResult
+        data object DecryptFailed : ReadSessionsResult
+    }
+
+    private fun readSessionsInternal(): ReadSessionsResult {
+        val stored = prefs.getString(KEY_SESSIONS_ENC, null)
+            ?: return ReadSessionsResult.Loaded(emptyList())
         return try {
             if (stored.startsWith(ENC_PREFIX)) {
                 val plaintext = decrypt(stored.removePrefix(ENC_PREFIX))
@@ -190,24 +280,24 @@ class PassportSessionStore(context: Context) {
                 if (droppedLegacy) {
                     persistSessionsInternal(supported)
                 }
-                supported
+                ReadSessionsResult.Loaded(supported)
             } else {
                 // Migrate legacy plaintext storage to AES-GCM immediately; drop if encryption fails
                 val (migrated, _) = decodeSupportedSessions(stored, json)
                 if (migrated.isEmpty()) {
                     prefs.edit().remove(KEY_SESSIONS_ENC).apply()
-                    emptyList()
+                    ReadSessionsResult.Loaded(emptyList())
                 } else {
                     persistSessionsInternal(migrated)
-                        .map { migrated }
+                        .map { ReadSessionsResult.Loaded(migrated) }
                         .getOrElse {
                             prefs.edit().remove(KEY_SESSIONS_ENC).apply()
-                            emptyList()
+                            ReadSessionsResult.Loaded(emptyList())
                         }
                 }
             }
         } catch (_: Exception) {
-            emptyList()
+            ReadSessionsResult.DecryptFailed
         }
     }
 
@@ -247,6 +337,15 @@ class PassportSessionStore(context: Context) {
         }
     }
 
+    private fun getExistingKeyOrNull(): SecretKey? {
+        return try {
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            ks.getKey(KEY_ALIAS, null) as? SecretKey
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun getOrCreateKey(): SecretKey {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
@@ -278,11 +377,19 @@ class PassportSessionStore(context: Context) {
 
     private fun decrypt(payload: String): String {
         val combined = Base64.decode(payload, Base64.NO_WRAP)
+        if (combined.size < 2) {
+            throw IllegalArgumentException("Invalid encrypted session payload")
+        }
         val ivLen = combined[0].toInt() and 0xFF
+        if (ivLen <= 0 || 1 + ivLen >= combined.size) {
+            throw IllegalArgumentException("Invalid GCM IV length in encrypted session payload")
+        }
+        val key = getExistingKeyOrNull()
+            ?: throw IllegalStateException("Keystore key missing for stored session payload")
         val iv = combined.copyOfRange(1, 1 + ivLen)
         val ciphertext = combined.copyOfRange(1 + ivLen, combined.size)
         val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
         return String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
     }
 
@@ -308,9 +415,16 @@ class PassportSessionStore(context: Context) {
             val supported = ArrayList<SavedPassportSession>(array.size)
             for (element in array) {
                 val obj = element as? JsonObject
-                val regionName = obj?.get("region")?.jsonPrimitive?.contentOrNull
+                val regionName = (obj?.get("region") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
                 if (regionName == PassportRegion.CN_MIYOUSHE.name) {
-                    supported.add(json.decodeFromJsonElement(SavedPassportSession.serializer(), element))
+                    val decoded = runCatching {
+                        json.decodeFromJsonElement(SavedPassportSession.serializer(), element)
+                    }.getOrNull()
+                    if (decoded != null) {
+                        supported.add(decoded)
+                    } else {
+                        droppedLegacy = true
+                    }
                 } else {
                     droppedLegacy = true
                 }

@@ -9,6 +9,7 @@ import com.hoyogacha.app.model.DailyNoteMetricRow
 import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.model.GeetestProof
 import com.hoyogacha.app.model.RoleDailyNote
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -338,6 +339,8 @@ class DailyNoteRemoteClient(
                     updatedSession = if (sessionUpdated) activeSession else null
                 )
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

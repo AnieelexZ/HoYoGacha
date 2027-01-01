@@ -64,8 +64,19 @@ object QrCodeTools {
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: return false
-                resolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                val compressed = try {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    } ?: false
+                } catch (_: Exception) {
+                    false
+                }
+                if (!compressed) {
+                    try {
+                        resolver.delete(uri, null, null)
+                    } catch (_: Exception) {
+                    }
+                    return false
                 }
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
@@ -79,8 +90,15 @@ object QrCodeTools {
                 )
                 if (!dir.exists() && !dir.mkdirs()) return false
                 val file = File(dir, fileName)
-                FileOutputStream(file).use { out ->
+                val compressed = FileOutputStream(file).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                if (!compressed) {
+                    try {
+                        file.delete()
+                    } catch (_: Exception) {
+                    }
+                    return false
                 }
                 MediaScannerConnection.scanFile(
                     context.applicationContext,

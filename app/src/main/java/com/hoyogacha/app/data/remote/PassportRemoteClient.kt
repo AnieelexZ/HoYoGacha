@@ -195,6 +195,7 @@ class PassportRemoteClient(
                             deviceId = qrTicket.deviceId
                         )
                         val roles = runCatching { fetchBoundRoles(baseSession).getOrDefault(emptyList()) }
+                            .onFailure { if (it is CancellationException) throw it }
                             .getOrDefault(emptyList())
                         val resolvedName = baseSession.nickname.ifBlank {
                             roles.firstOrNull()?.nickname.orEmpty()

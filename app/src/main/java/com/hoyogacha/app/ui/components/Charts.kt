@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -240,9 +242,12 @@ private fun RarityLegendRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier
                     .size(10.dp)
@@ -254,13 +259,17 @@ private fun RarityLegendRow(
                 text = label,
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Text(
             text = "$count (${String.format(Locale.US, "%.2f", percentage)}%)",
             style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -458,7 +467,7 @@ fun PityHistoryBarChart(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(18.dp)
+                        .heightIn(min = 18.dp)
                         .clip(RoundedCornerShape(9.dp))
                         .background(MiuixTheme.colorScheme.secondaryContainer),
                     verticalAlignment = Alignment.CenterVertically
@@ -466,7 +475,7 @@ fun PityHistoryBarChart(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(ratio)
-                            .height(18.dp)
+                            .heightIn(min = 18.dp)
                             .clip(RoundedCornerShape(9.dp))
                             .background(barColor),
                         contentAlignment = Alignment.CenterEnd
@@ -495,7 +504,7 @@ fun PityHistoryBarChart(
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Box(
-                    modifier = Modifier.width(46.dp),
+                    modifier = Modifier.widthIn(min = 46.dp),
                     contentAlignment = Alignment.CenterEnd
                 ) {
                     when {

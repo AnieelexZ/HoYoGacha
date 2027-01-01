@@ -129,6 +129,7 @@ fun OverviewScreen(
     onSelectAccount: (GameType, String) -> Unit,
     onSearchQueryChange: (GameType, String) -> Unit,
     onBannerFilterChange: (GameType, String?) -> Unit,
+    onInspectBannerRecords: (GameType, String) -> Unit = { g, code -> onBannerFilterChange(g, code) },
     onRankFilterChange: (GameType, String?) -> Unit,
     onItemTypeFilterChange: (GameType, String?) -> Unit,
     onToggleSortOrder: (GameType) -> Unit,
@@ -148,7 +149,9 @@ fun OverviewScreen(
     val subTabs = remember { listOf("统计分析", "抽卡明细") }
     val subTabByGame = remember { mutableStateMapOf<GameType, Int>() }
     val subTabIndex = subTabByGame[game] ?: 0
-    var selectedBannerCode by rememberSaveable(game.code) { mutableStateOf<String?>(null) }
+    var selectedBannerCode by rememberSaveable(game.code, slice.selectedAccount?.uid) {
+        mutableStateOf<String?>(null)
+    }
 
     var visualSelectedGameIndex by remember { mutableIntStateOf(selectedGameIndex) }
     var visualSubTabIndex by remember(game.code) { mutableIntStateOf(subTabIndex) }
@@ -163,11 +166,14 @@ fun OverviewScreen(
         stats.bannerStats.filter { it.totalPulls > 0 }
             .ifEmpty { stats.bannerStats.filterNot { it.bannerCode in GameType.GENSHIN_UGC_BANNER_CODES } }
     }
-    val visibleBanners = remember(activeBanners, selectedBannerCode) {
-        if (selectedBannerCode == null) {
+    val effectiveSelectedBannerCode = remember(activeBanners, selectedBannerCode) {
+        selectedBannerCode?.takeIf { code -> activeBanners.any { it.bannerCode == code } }
+    }
+    val visibleBanners = remember(activeBanners, effectiveSelectedBannerCode) {
+        if (effectiveSelectedBannerCode == null) {
             activeBanners
         } else {
-            activeBanners.filter { it.bannerCode == selectedBannerCode }.ifEmpty { activeBanners }
+            activeBanners.filter { it.bannerCode == effectiveSelectedBannerCode }.ifEmpty { activeBanners }
         }
     }
 
@@ -240,15 +246,21 @@ fun OverviewScreen(
             val widthPx = viewportWidthPx
             val wasIdle = activeSlideScope == SlideScope.NONE
             val canCapture = captureOutgoing && widthPx > 0f && wasIdle
-            if (canCapture) {
+            val captured = if (canCapture) {
                 val deferred = CompletableDeferred<Unit>()
                 captureController.pendingDeferred = deferred
                 captureTick += 1
-                withTimeoutOrNull(64L) { deferred.await() }
+                val ok = withTimeoutOrNull(64L) { deferred.await() } != null
+                if (!ok && captureController.pendingDeferred === deferred) {
+                    captureController.pendingDeferred = null
+                }
+                ok
+            } else {
+                false
             }
             if (transitionToken != token) return@launch
 
-            hasOutgoingSnapshot = canCapture
+            hasOutgoingSnapshot = captured
             outgoingClipTopPx = clipTopPx
             activeSlideDir = dir
             activeSlideScope = scope
@@ -529,7 +541,7 @@ fun OverviewScreen(
                                     item(key = "banner_chip_all") {
                                         HyperPillChip(
                                             label = "全部卡池 (${activeBanners.size})",
-                                            selected = selectedBannerCode == null,
+                                            selected = effectiveSelectedBannerCode == null,
                                             onClick = { selectedBannerCode = null }
                                         )
                                     }
@@ -539,9 +551,9 @@ fun OverviewScreen(
                                     ) { banner ->
                                         HyperPillChip(
                                             label = "${banner.bannerName} · ${banner.totalPulls}",
-                                            selected = selectedBannerCode == banner.bannerCode,
+                                            selected = effectiveSelectedBannerCode == banner.bannerCode,
                                             onClick = {
-                                                selectedBannerCode = if (selectedBannerCode == banner.bannerCode) {
+                                                selectedBannerCode = if (effectiveSelectedBannerCode == banner.bannerCode) {
                                                     null
                                                 } else {
                                                     banner.bannerCode
@@ -563,7 +575,7 @@ fun OverviewScreen(
                                 game = game,
                                 banner = banner,
                                 onInspectBannerRecords = {
-                                    onBannerFilterChange(game, banner.bannerCode)
+                                    onInspectBannerRecords(game, banner.bannerCode)
                                     onRecordsTabVisited(game)
                                     visualSubTabIndex = 1
                                     val clipTop = visibleItemBottomPx("overview_sub_tabs")
@@ -1114,7 +1126,8 @@ private fun BannerAnalysisCard(
                     fontWeight = FontWeight.Bold,
                     color = MiuixTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (banner.tracksFiftyFifty && banner.nextIsGuaranteed) {
                     MiniBadge("下个大保底", GachaColors.GuaranteedTeal)
@@ -1172,7 +1185,7 @@ private fun BannerAnalysisCard(
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "距硬保底 ${banner.maxPity - banner.currentPity} 抽",
+                text = "距硬保底 ${(banner.maxPity - banner.currentPity).coerceAtLeast(0)} 抽",
                 style = MiuixTheme.textStyles.footnote1,
                 fontWeight = FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.onSurface,
@@ -1230,13 +1243,16 @@ private fun BannerAnalysisCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "${game.highRankLabel} 出货一览 (${newestFirstPulls.size}) · 左滑查看",
                     style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 val chartToggleInteraction = remember { MutableInteractionSource() }
                 Row(

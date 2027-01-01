@@ -4,6 +4,7 @@ import com.hoyogacha.app.data.local.BoundGameRole
 import com.hoyogacha.app.data.local.SavedPassportSession
 import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.model.GeetestProof
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -136,6 +137,8 @@ class CheckInRemoteClient(
                     updatedSession = if (sessionUpdated) activeSession else null
                 )
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -205,6 +208,8 @@ class CheckInRemoteClient(
                 is GameSignOutcome.NeedGeetest -> parsed.copy(updatedSession = savedSession)
                 is GameSignOutcome.Failed -> parsed
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             GameSignOutcome.Failed(e.message ?: "游戏签到请求失败")
         }

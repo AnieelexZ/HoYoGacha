@@ -71,11 +71,32 @@ interface GachaDao {
     @Query("SELECT EXISTS(SELECT 1 FROM gacha_records WHERE gameCode = 'hk4e_ugc') OR EXISTS(SELECT 1 FROM gacha_accounts WHERE gameCode = 'hk4e_ugc')")
     suspend fun hasLegacyUgcData(): Boolean
 
-    @Query("UPDATE gacha_records SET gameCode = 'hk4e' WHERE gameCode = 'hk4e_ugc'")
+    @Query(
+        """
+        INSERT OR IGNORE INTO gacha_accounts (gameCode, uid, region, lang, nickname, lastUrl, lastSyncTime, timezoneOffset)
+        SELECT 'hk4e', uid, region, lang, nickname, '', lastSyncTime, timezoneOffset
+        FROM gacha_accounts
+        WHERE gameCode = 'hk4e_ugc'
+        """
+    )
+    suspend fun ensureGenshinAccountsForLegacyUgc()
+
+    @Query("UPDATE OR IGNORE gacha_records SET gameCode = 'hk4e' WHERE gameCode = 'hk4e_ugc'")
     suspend fun migrateLegacyUgcRecordsToGenshin()
+
+    @Query("DELETE FROM gacha_records WHERE gameCode = 'hk4e_ugc'")
+    suspend fun deleteRemainingLegacyUgcRecords()
 
     @Query("DELETE FROM gacha_accounts WHERE gameCode = 'hk4e_ugc'")
     suspend fun deleteLegacyUgcAccounts()
+
+    @Transaction
+    suspend fun migrateLegacyUgcDataAtomically() {
+        ensureGenshinAccountsForLegacyUgc()
+        migrateLegacyUgcRecordsToGenshin()
+        deleteRemainingLegacyUgcRecords()
+        deleteLegacyUgcAccounts()
+    }
 
     @Query("SELECT EXISTS(SELECT 1 FROM gacha_accounts WHERE lastUrl != '')")
     suspend fun hasStoredAccountUrls(): Boolean

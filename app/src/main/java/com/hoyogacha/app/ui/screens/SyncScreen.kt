@@ -15,13 +15,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import com.hoyogacha.app.ui.components.AppIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -110,21 +113,33 @@ fun SyncScreen(
     var rolePendingRemove by remember { mutableStateOf<Pair<String, BoundGameRole>?>(null) }
     var sessionPendingLogout by remember { mutableStateOf<SavedPassportSession?>(null) }
     var pendingSaveQrBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isSavingQr by remember { mutableStateOf(false) }
+
+    // Clear stale pending bitmap whenever the QR dialog closes or the QR URL rotates
+    LaunchedEffect(uiState.qrLoginState.visible, uiState.qrLoginState.qrUrl) {
+        pendingSaveQrBitmap = null
+    }
 
     fun saveQrAndOpenMiyoushe(bitmap: Bitmap) {
+        if (isSavingQr) return
         scope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                QrCodeTools.saveQrBitmapToGallery(context, bitmap)
-            }
-            if (saved) {
-                val opened = QrCodeTools.launchMiyousheApp(context)
-                if (opened) {
-                    onNotifyMessage("二维码已保存至相册，请在米游社「扫一扫 → 相册」识别并确认")
-                } else {
-                    onNotifyMessage("二维码已保存至相册，请打开米游社扫一扫识别")
+            isSavingQr = true
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    QrCodeTools.saveQrBitmapToGallery(context, bitmap)
                 }
-            } else {
-                onNotifyMessage("保存二维码失败，请手动截屏后在米游社识别")
+                if (saved) {
+                    val opened = QrCodeTools.launchMiyousheApp(context)
+                    if (opened) {
+                        onNotifyMessage("二维码已保存至相册，请在米游社「扫一扫 → 相册」识别并确认")
+                    } else {
+                        onNotifyMessage("二维码已保存至相册，请打开米游社扫一扫识别")
+                    }
+                } else {
+                    onNotifyMessage("保存二维码失败，请手动截屏后在米游社识别")
+                }
+            } finally {
+                isSavingQr = false
             }
         }
     }
@@ -134,7 +149,7 @@ fun SyncScreen(
     ) { granted ->
         val bmp = pendingSaveQrBitmap
         pendingSaveQrBitmap = null
-        if (granted && bmp != null) {
+        if (granted && bmp != null && uiState.qrLoginState.visible) {
             saveQrAndOpenMiyoushe(bmp)
         } else if (!granted) {
             onNotifyMessage("未授予存储权限，请手动截屏后在米游社「扫一扫 → 相册」识别")
@@ -471,13 +486,18 @@ fun SyncScreen(
 
     // === Dialog 1: 米游社扫码登录 ===
     val qrState = uiState.qrLoginState
-    val qrBitmap by produceState<Bitmap?>(initialValue = null, key1 = qrState.qrUrl) {
-        value = if (qrState.qrUrl.isNotBlank()) {
-            withContext(Dispatchers.Default) {
+    val qrRenderResult by produceState<Pair<Boolean, Bitmap?>>(
+        initialValue = false to null,
+        key1 = qrState.qrUrl
+    ) {
+        if (qrState.qrUrl.isBlank()) {
+            value = false to null
+        } else {
+            value = false to null
+            val bmp = withContext(Dispatchers.Default) {
                 QrCodeTools.generateQrBitmap(qrState.qrUrl, 520)
             }
-        } else {
-            null
+            value = true to bmp
         }
     }
     GlassDialog(
@@ -488,22 +508,41 @@ fun SyncScreen(
         onDismissRequest = onCancelQrLogin
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val readyQrBitmap = qrBitmap
+            val (qrRenderFinished, readyQrBitmap) = qrRenderResult
+            val effectiveQrError = qrState.errorText
+                ?: if (qrState.qrUrl.isNotBlank() && qrRenderFinished && readyQrBitmap == null) {
+                    "二维码图像生成失败，请刷新重试。"
+                } else {
+                    null
+                }
             when {
-                qrState.isLoading || (qrState.errorText == null && qrState.qrUrl.isNotBlank() && readyQrBitmap == null) -> {
+                qrState.isLoading || (effectiveQrError == null && qrState.qrUrl.isNotBlank() && !qrRenderFinished) -> {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     Text(
                         text = if (qrState.isLoading) qrState.statusText else "正在生成登录二维码...",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
+                    GlassDialogButton(
+                        onClick = {
+                            haptics.tap()
+                            onCancelQrLogin()
+                        },
+                        role = GlassDialogButtonRole.Normal,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("取消")
+                    }
                 }
 
-                qrState.errorText != null -> {
+                effectiveQrError != null -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -512,7 +551,7 @@ fun SyncScreen(
                             .padding(12.dp)
                     ) {
                         Text(
-                            text = qrState.errorText,
+                            text = effectiveQrError,
                             style = MiuixTheme.textStyles.body2,
                             color = GachaColors.UnluckyCoral
                         )
@@ -569,6 +608,7 @@ fun SyncScreen(
 
                     GlassDialogButton(
                         onClick = {
+                            if (isSavingQr) return@GlassDialogButton
                             haptics.confirm()
                             if (QrCodeTools.needsLegacyStoragePermission(context)) {
                                 pendingSaveQrBitmap = readyQrBitmap
@@ -577,10 +617,11 @@ fun SyncScreen(
                                 saveQrAndOpenMiyoushe(readyQrBitmap)
                             }
                         },
+                        enabled = !isSavingQr,
                         role = GlassDialogButtonRole.Primary,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("保存二维码并打开米游社")
+                        Text(if (isSavingQr) "正在保存..." else "保存二维码并打开米游社")
                     }
 
                     Row(
@@ -630,7 +671,13 @@ fun SyncScreen(
         summary = "本应用仅在本地处理数据，不会上传 authkey 或抽卡记录。",
         onDismissRequest = { showGuideDialog = false }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Text(
                 text = "1. 打开原神 / 崩坏：星穹铁道 / 绝区零，进入祈愿/跃迁/调频页面并点击「历史记录」，翻 1~2 页确保刷新。",
                 style = MiuixTheme.textStyles.body2,
@@ -678,16 +725,20 @@ fun SyncScreen(
     }
 
     // === Dialog 3: 移除不玩的绑定角色确认 ===
-    val pendingRemove = rolePendingRemove
+    var cachedRemoveTarget by remember { mutableStateOf<Pair<String, BoundGameRole>?>(null) }
+    if (rolePendingRemove != null) {
+        cachedRemoveTarget = rolePendingRemove
+    }
+    val displayRemove = rolePendingRemove ?: cachedRemoveTarget
     GlassDialog(
-        show = pendingRemove != null,
+        show = rolePendingRemove != null,
         backdrop = backdrop,
         title = "移除绑定角色",
         summary = "移除后该角色将不再显示在同步列表及「我的」每日签到与实时便笺中；误移除可点击通行证右上角刷新按钮恢复，已保存的本地抽卡记录不受影响。",
         onDismissRequest = { rolePendingRemove = null }
     ) {
-        if (pendingRemove != null) {
-            val (sessionKey, role) = pendingRemove
+        if (displayRemove != null) {
+            val (sessionKey, role) = displayRemove
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "${role.gameType.displayName} · ${role.displayName}",
@@ -726,17 +777,21 @@ fun SyncScreen(
     }
 
     // === Dialog 4: 退出米游社通行证确认 ===
-    val pendingLogout = sessionPendingLogout
+    var cachedLogoutTarget by remember { mutableStateOf<SavedPassportSession?>(null) }
+    if (sessionPendingLogout != null) {
+        cachedLogoutTarget = sessionPendingLogout
+    }
+    val displayLogout = sessionPendingLogout ?: cachedLogoutTarget
     GlassDialog(
-        show = pendingLogout != null,
+        show = sessionPendingLogout != null,
         backdrop = backdrop,
         title = "退出米游社通行证",
-        summary = pendingLogout?.let {
+        summary = displayLogout?.let {
             "退出后将清除本地加密保存的 ${it.displayTitle} 登录凭证，以及对应的实时便笺与每日签到缓存；已保存的本地抽卡记录不受影响。"
         },
         onDismissRequest = { sessionPendingLogout = null }
     ) {
-        if (pendingLogout != null) {
+        if (displayLogout != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -755,7 +810,7 @@ fun SyncScreen(
                     onClick = {
                         haptics.destructive()
                         sessionPendingLogout = null
-                        onRemovePassportSession(pendingLogout.sessionKey)
+                        onRemovePassportSession(displayLogout.sessionKey)
                     },
                     role = GlassDialogButtonRole.Destructive,
                     modifier = Modifier.weight(1f)

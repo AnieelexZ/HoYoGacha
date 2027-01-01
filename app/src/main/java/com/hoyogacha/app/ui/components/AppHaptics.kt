@@ -2,11 +2,11 @@ package com.hoyogacha.app.ui.components
 
 import android.os.Build
 import android.os.SystemClock
-import android.provider.Settings
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.ViewCompat
@@ -123,8 +123,14 @@ class AppHaptics internal constructor(
     }
 }
 
+/**
+ * Shared [AppHaptics] provided at the root composable so cross-control [AppHaptics.TICK_COOLDOWN_MS]
+ * throttling works consistently without per-item allocations.
+ */
+val LocalAppHaptics = staticCompositionLocalOf<AppHaptics?> { null }
+
 @Composable
-fun rememberAppHaptics(): AppHaptics {
+fun rememberRootAppHaptics(): AppHaptics {
     val view: View = LocalView.current
     return remember(view) {
         AppHaptics(
@@ -132,19 +138,18 @@ fun rememberAppHaptics(): AppHaptics {
             miuiPerform = { id ->
                 runCatching { view.performHapticFeedback(id) }.getOrDefault(false)
             },
-            isEnabled = {
-                view.isHapticFeedbackEnabled && runCatching {
-                    Settings.System.getInt(
-                        view.context.contentResolver,
-                        Settings.System.HAPTIC_FEEDBACK_ENABLED,
-                        1
-                    ) != 0
-                }.getOrDefault(true)
-            },
+            // View.performHapticFeedback / ViewCompat.performHapticFeedback natively honor the
+            // system haptic feedback setting when FLAG_IGNORE_GLOBAL_SETTING is not passed.
+            isEnabled = { view.isHapticFeedbackEnabled },
             nowMillis = SystemClock::uptimeMillis,
             dispatchConstant = { constant ->
                 ViewCompat.performHapticFeedback(view, constant)
             }
         )
     }
+}
+
+@Composable
+fun rememberAppHaptics(): AppHaptics {
+    return LocalAppHaptics.current ?: rememberRootAppHaptics()
 }

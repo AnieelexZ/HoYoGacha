@@ -1,5 +1,6 @@
 package com.hoyogacha.app.ui.components
 
+import android.content.Context
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -15,11 +16,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -152,21 +153,33 @@ suspend fun runMotionFrames(
     }
 }
 
+/**
+ * Shared system animator duration scale provided at the root composable and refreshed on resume,
+ * eliminating per-composable synchronous Settings Binder IPC.
+ */
+val LocalAnimatorDurationScale = compositionLocalOf<Float?> { null }
+
+fun readSystemAnimatorDurationScale(context: Context): Float {
+    return runCatching {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        ).coerceAtLeast(0f)
+    }.getOrDefault(1f)
+}
+
 @Composable
 fun rememberAnimatorDurationScale(): Float {
+    LocalAnimatorDurationScale.current?.let { return it }
     val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ).coerceAtLeast(0f)
-        }.getOrDefault(1f)
-    }
+    return remember(context) { readSystemAnimatorDurationScale(context) }
 }
 
 enum class PressStyle { Card, Row }
+
+private val PressDownSpringSpec = AppMotionSpecs.PressDown.toSpringSpec(visibilityThreshold = 0.0001f)
+private val PressUpSpringSpec = AppMotionSpecs.PressUp.toSpringSpec(visibilityThreshold = 0.0001f)
 
 @Composable
 fun Modifier.folmePress(
@@ -177,9 +190,8 @@ fun Modifier.folmePress(
     val pressed by interactionSource.collectIsPressedAsState()
     val reduceMotion = rememberAnimatorDurationScale() <= 0f
     val animated = enabled && !reduceMotion
-    val profile = if (pressed) AppMotionSpecs.PressDown else AppMotionSpecs.PressUp
     val animSpec = if (animated) {
-        profile.toSpringSpec(visibilityThreshold = 0.0001f)
+        if (pressed) PressDownSpringSpec else PressUpSpringSpec
     } else {
         snap()
     }
@@ -201,7 +213,9 @@ fun Modifier.folmePress(
     }
 
     val density = LocalDensity.current.density
-    var maxSizePx by remember { mutableFloatStateOf(0f) }
+    // Plain array holder avoids forcing an unnecessary first-layout recomposition while unpressed.
+    val maxSizePxHolder = remember { FloatArray(1) }
+    val maxSizePx = maxSizePxHolder[0]
     val targetScale = if (animated && pressed && maxSizePx > 0f) {
         max(0.90f, 1f - 10f / (maxSizePx / density))
     } else {
@@ -213,7 +227,7 @@ fun Modifier.folmePress(
         label = "folme_card_scale"
     )
     return this
-        .onSizeChanged { maxSizePx = max(it.width, it.height).toFloat() }
+        .onSizeChanged { maxSizePxHolder[0] = max(it.width, it.height).toFloat() }
         .graphicsLayer {
             val factor = if (animated) scale else 1f
             scaleX = factor
@@ -227,6 +241,7 @@ internal class ScrollBoundaryFeedback(
 ) {
     private var userMotion = false
     private var travelled = false
+    private var travelledDistance = 0f
     private var edge = 0f
     private var away = 0f
     private var remainder = 0f
@@ -234,7 +249,10 @@ internal class ScrollBoundaryFeedback(
     fun scroll(consumedY: Float, availableY: Float, userInput: Boolean): Boolean {
         if (userInput && (consumedY != 0f || availableY != 0f)) userMotion = true
         if (!userMotion) return false
-        if (abs(consumedY) >= thresholdPx) travelled = true
+        if (consumedY != 0f) {
+            travelledDistance += abs(consumedY)
+            if (travelledDistance >= thresholdPx) travelled = true
+        }
         if (edge != 0f && consumedY.sign == -edge) {
             away += abs(consumedY)
             if (away >= rearmDistancePx) {
@@ -259,6 +277,8 @@ internal class ScrollBoundaryFeedback(
 
     fun finish() {
         userMotion = false
+        travelled = false
+        travelledDistance = 0f
         remainder = 0f
     }
 }
@@ -317,6 +337,7 @@ fun Modifier.scrollBoundaryHaptics(
 fun StartupReveal(content: @Composable () -> Unit) {
     val reduceMotion = rememberAnimatorDurationScale() <= 0f
     val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val showOverlay by remember { derivedStateOf { progress.value < 1f } }
     LaunchedEffect(reduceMotion) {
         if (reduceMotion) {
             progress.snapTo(1f)
@@ -333,7 +354,7 @@ fun StartupReveal(content: @Composable () -> Unit) {
     }
     Box(modifier = Modifier.fillMaxSize()) {
         content()
-        if (progress.value < 1f) {
+        if (showOverlay) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

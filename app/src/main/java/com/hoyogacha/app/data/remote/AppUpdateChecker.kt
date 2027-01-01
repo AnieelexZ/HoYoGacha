@@ -14,6 +14,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -419,7 +420,12 @@ class AppUpdateChecker internal constructor(
             }.substringBefore('/').trim()
 
             val tagName = runCatching { URLDecoder.decode(rawTag, "UTF-8") }.getOrDefault(rawTag).trim()
-            if (tagName.isBlank() || isPrereleaseTag(tagName)) {
+            if (tagName.isBlank() ||
+                tagName.contains('/') ||
+                tagName.contains('\\') ||
+                tagName.contains("..") ||
+                isPrereleaseTag(tagName)
+            ) {
                 return AppUpdateState.Error("未检测到正式版发布")
             }
 
@@ -495,8 +501,40 @@ class AppUpdateChecker internal constructor(
             return ParsedVersion(numbers = nums.ifEmpty { listOf(0) }, preRelease = preRaw.trim())
         }
 
-        private fun sanitizeRepoUrl(rawUrl: String, fallback: String): String {
-            return if (rawUrl.startsWith("$REPO_URL/")) rawUrl else fallback
+        internal fun sanitizeRepoUrl(rawUrl: String, fallback: String): String {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isEmpty() || trimmed.any { it.isISOControl() || it == '\\' }) {
+                return fallback
+            }
+            // Reject raw/encoded dot-segments or encoded slashes before OkHttp normalizes them
+            val lower = trimmed.lowercase()
+            if (lower.contains("%2f") || lower.contains("%5c")) {
+                return fallback
+            }
+            val parsed = trimmed.toHttpUrlOrNull() ?: return fallback
+            if (!parsed.isHttps || !parsed.host.equals("github.com", ignoreCase = true)) {
+                return fallback
+            }
+            if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) {
+                return fallback
+            }
+            val rawPath = parsed.encodedPath
+            if (rawPath.split('/').any { seg ->
+                    val decoded = runCatching { URLDecoder.decode(seg, "UTF-8") }.getOrDefault(seg)
+                    decoded == "." || decoded == ".." || decoded.contains('/') || decoded.contains('\\')
+                }
+            ) {
+                return fallback
+            }
+            val segments = parsed.pathSegments
+            if (segments.size < 3 ||
+                segments[0] != "AnieelexZ" ||
+                segments[1] != "HoYoGacha" ||
+                segments[2] != "releases"
+            ) {
+                return fallback
+            }
+            return parsed.toString()
         }
     }
 }

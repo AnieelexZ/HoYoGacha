@@ -89,14 +89,21 @@ class GachaRepository(
     suspend fun cleanupLegacyAndDemoData() = withContext(Dispatchers.IO) {
         try {
             if (dao.hasLegacyUgcData()) {
-                dao.migrateLegacyUgcRecordsToGenshin()
-                dao.deleteLegacyUgcAccounts()
+                dao.migrateLegacyUgcDataAtomically()
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Safe ignore if legacy migration encounters an unexpected SQLite edge case
+        }
+        try {
             if (dao.hasStoredAccountUrls()) {
                 dao.clearStoredAccountUrls()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            // Safe ignore if conflicting duplicate rows already exist
+            // Safe ignore on transient DB error
         }
         val demoPattern = "${GachaAccountEntity.DEMO_NICKNAME_PREFIX}%"
         for (game in GameType.entries) {
@@ -193,6 +200,8 @@ class GachaRepository(
                 bundles = listOf(account to records),
                 version = version
             )
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
         }
     }
 
@@ -217,6 +226,8 @@ class GachaRepository(
                 bundles = bundles,
                 version = version
             )
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
         }
     }
 
