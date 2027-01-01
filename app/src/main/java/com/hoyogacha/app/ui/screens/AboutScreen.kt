@@ -88,6 +88,9 @@ fun AboutScreen(
         state = listState,
         modifier = modifier
             .fillMaxSize()
+                     .scrollBoundaryHaptics(
+                headerOffset = scrollBehavior?.let { { it.state.heightOffset } }
+            ) { haptics.boundary() }
             .then(
                 if (scrollBehavior != null) {
                     Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
@@ -95,7 +98,7 @@ fun AboutScreen(
                     Modifier
                 }
             )
-            .scrollBoundaryHaptics { haptics.tick() }
+
             .overScrollVertical(),
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding() + 10.dp,

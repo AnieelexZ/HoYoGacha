@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -263,8 +264,13 @@ internal class ScrollBoundaryFeedback(
 }
 
 @Composable
-fun Modifier.scrollBoundaryHaptics(onBoundaryHit: () -> Unit): Modifier {
+fun Modifier.scrollBoundaryHaptics(
+    headerOffset: (() -> Float)? = null,
+    onBoundaryHit: () -> Unit
+): Modifier {
     val density = LocalDensity.current
+    val currentHeaderOffset = rememberUpdatedState(headerOffset)
+    val currentOnBoundaryHit = rememberUpdatedState(onBoundaryHit)
     val tracker = remember(density) {
         with(density) {
             ScrollBoundaryFeedback(
@@ -273,19 +279,28 @@ fun Modifier.scrollBoundaryHaptics(onBoundaryHit: () -> Unit): Modifier {
             )
         }
     }
-    val connection = remember(tracker, onBoundaryHit) {
+    val connection = remember(tracker) {
         object : NestedScrollConnection {
+            private var headerBefore = 0f
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                headerBefore = currentHeaderOffset.value?.invoke() ?: 0f
+                return Offset.Zero
+            }
+
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
+                val headerDelta = (currentHeaderOffset.value?.invoke() ?: 0f) - headerBefore
+                val travelledY = if (abs(headerDelta) > abs(consumed.y)) headerDelta else consumed.y
                 val hit = tracker.scroll(
-                    consumedY = consumed.y,
+                    consumedY = travelledY,
                     availableY = available.y,
                     userInput = source == NestedScrollSource.UserInput
                 )
-                if (hit) onBoundaryHit()
+                if (hit) currentOnBoundaryHit.value()
                 return Offset.Zero
             }
 

@@ -204,9 +204,11 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
     var pendingExportAll by remember { mutableStateOf(false) }
     var dockNavJob by remember { mutableStateOf<Job?>(null) }
     var lastHapticPage by remember { mutableIntStateOf(0) }
+    var programmaticTargetPage by remember { mutableIntStateOf(-1) }
 
     fun animateDockTo(targetIndex: Int) {
         lastHapticPage = targetIndex
+        programmaticTargetPage = targetIndex
         dockNavJob?.cancel()
         dockNavJob = coroutineScope.launch {
             pagerState.springAnimateToPage(targetIndex)
@@ -219,7 +221,16 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
             .distinctUntilChanged()
             .drop(1)
             .collect { page ->
-                if (page != lastHapticPage) {
+                if (programmaticTargetPage != -1) {
+                    if (dockNavJob?.isActive != true) {
+                        val interruptedBySwipe = page != programmaticTargetPage
+                        programmaticTargetPage = -1
+                        lastHapticPage = page
+                        if (interruptedBySwipe) {
+                            haptics.tick()
+                        }
+                    }
+                } else if (page != lastHapticPage) {
                     lastHapticPage = page
                     haptics.tick()
                 }
