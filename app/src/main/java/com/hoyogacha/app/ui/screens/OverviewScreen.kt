@@ -351,14 +351,16 @@ fun OverviewScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .then(
-                    if (scrollBehavior != null) {
-                        Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
-                    } else {
-                        Modifier
-                    }
-                )
-                .scrollBoundaryHaptics { haptics.tick() }
+                         .scrollBoundaryHaptics(
+                headerOffset = scrollBehavior?.let { { it.state.heightOffset } }
+            ) { haptics.boundary() }
+            .then(
+                if (scrollBehavior != null) {
+                    Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+                } else {
+                    Modifier
+                }
+            )
                 .overScrollVertical(),
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding() + 8.dp,
