@@ -85,7 +85,7 @@ class AppHaptics internal constructor(
     private val miuiSupports: (Int) -> Boolean = { false },
     private val miuiPerform: (Int) -> Boolean = { false },
     private val isEnabled: () -> Boolean = { true },
-    private val nowMillis: () -> Long = SystemClock::uptimeMillis,
+    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000L },
     private val dispatchConstant: (Int) -> Unit
 ) {
     private var lastTickMs: Long = Long.MIN_VALUE
