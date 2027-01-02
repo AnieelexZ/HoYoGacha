@@ -3,6 +3,13 @@ package com.hoyogacha.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -34,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,11 +76,13 @@ import com.hoyogacha.app.model.RoleDailyNote
 import com.hoyogacha.app.model.RoleDailyNoteState
 import com.hoyogacha.app.ui.MainUiState
 import com.hoyogacha.app.ui.components.AppIcons
+import com.hoyogacha.app.ui.components.AppMotionSpecs
 import com.hoyogacha.app.ui.components.HyperPillChip
 import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.components.PressStyle
 import com.hoyogacha.app.ui.components.consumeHorizontalNestedScroll
 import com.hoyogacha.app.ui.components.folmePress
+import com.hoyogacha.app.ui.components.rememberAnimatorDurationScale
 import com.hoyogacha.app.ui.components.rememberAppHaptics
 import com.hoyogacha.app.ui.components.scrollBoundaryHaptics
 import com.hoyogacha.app.ui.components.tabularNumbers
@@ -135,6 +145,7 @@ fun ProfileScreen(
     var selectedGameFilter by remember { mutableStateOf<GameType?>(null) }
     var selectedRedeemGameFilter by remember { mutableStateOf<GameType?>(null) }
     var recentlyCopiedKey by remember { mutableStateOf<String?>(null) }
+    var checkInExpanded by rememberSaveable { mutableStateOf(false) }
     var relativeTimeTick by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var isStarted by remember(lifecycleOwner) {
@@ -316,58 +327,7 @@ fun ProfileScreen(
             }
         }
 
-        // Section 1: Daily Check-in (仅游戏福利签到，支持 00:05 后静默自动签到与点击刷新手动签到)
-        if (roleEntries.isNotEmpty()) {
-            item(key = "daily_checkin_header", contentType = "section_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SmallTitle(text = "每日签到 ($signedTodayCount/${roleEntries.size})")
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        if (uiState.isCheckingInAll) {
-                            Text(
-                                text = "签到中...",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                onRunAllCheckIns()
-                            },
-                            enabled = !uiState.isCheckingInAll
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Refresh,
-                                contentDescription = "刷新并自动签到",
-                                tint = if (uiState.isCheckingInAll) {
-                                    MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
-                                } else {
-                                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            item(key = "daily_checkin_card", contentType = "daily_checkin_card") {
-                DailyCheckInCard(
-                    roleEntries = roleEntries,
-                    statesByKey = uiState.checkInStatesByKey,
-                    isCheckingInAll = uiState.isCheckingInAll,
-                    onSignGameBenefit = onRunGameBenefitSign
-                )
-            }
-        }
-
-        // Section 2: Real-Time Notes (实时便笺)
+        // Section 1: Real-Time Notes (实时便笺)
         item(key = "daily_notes_header", contentType = "section_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -420,7 +380,7 @@ fun ProfileScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = if (uiState.passportSessions.isEmpty()) {
-                                "尚未登录米游社通行证。前往「同步」页扫码登录后，这里会自动展示原神、崩坏：星穹铁道与绝区零的每日签到与实时便笺。"
+                                "尚未登录米游社通行证。前往「同步」页扫码登录后，这里会自动展示原神、崩坏：星穹铁道与绝区零的实时便笺与每日签到。"
                             } else {
                                 "当前通行证暂未显示绑定角色，前往「同步」页点击通行证右上角刷新按钮即可重新获取完整角色列表。"
                             },
@@ -478,10 +438,31 @@ fun ProfileScreen(
             }
         }
 
-        // Compact entry when no livestream redeem codes are currently active (zero top-screen clutter)
+        // Section 2: Daily Tools (每日签到可收起/展开 + 平时无前瞻码时的精简检查入口)
+        if (roleEntries.isNotEmpty() || activeRedeemCodes.isEmpty()) {
+            item(key = "daily_tools_header", contentType = "section_header") {
+                Spacer(modifier = Modifier.height(4.dp))
+                SmallTitle(text = "日常工具")
+            }
+        }
+
+        if (roleEntries.isNotEmpty()) {
+            item(key = "daily_checkin_card", contentType = "daily_checkin_card") {
+                DailyCheckInCard(
+                    roleEntries = roleEntries,
+                    signedTodayCount = signedTodayCount,
+                    statesByKey = uiState.checkInStatesByKey,
+                    isCheckingInAll = uiState.isCheckingInAll,
+                    expanded = checkInExpanded,
+                    onToggleExpanded = { checkInExpanded = !checkInExpanded },
+                    onRunAllCheckIns = onRunAllCheckIns,
+                    onSignGameBenefit = onRunGameBenefitSign
+                )
+            }
+        }
+
         if (activeRedeemCodes.isEmpty()) {
             item(key = "redeem_codes_compact_entry", contentType = "redeem_codes_compact_entry") {
-                Spacer(modifier = Modifier.height(2.dp))
                 CompactRedeemCodeCheckRow(
                     state = redeemState,
                     onRefresh = onRefreshRedeemCodes
@@ -1084,66 +1065,183 @@ private fun AccountManageCard(
 @Composable
 private fun DailyCheckInCard(
     roleEntries: List<PassportRoleEntry>,
+    signedTodayCount: Int,
     statesByKey: Map<String, CheckInRecordState>,
     isCheckingInAll: Boolean,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onRunAllCheckIns: () -> Unit,
     onSignGameBenefit: (SavedPassportSession, BoundGameRole) -> Unit
 ) {
+    val haptics = rememberAppHaptics()
+    val reduceMotion = rememberAnimatorDurationScale() <= 0f
+    val headerInteraction = remember { MutableInteractionSource() }
+
+    val allSigned = signedTodayCount >= roleEntries.size && roleEntries.isNotEmpty()
+    val hasNeedVerify = roleEntries.any { statesByKey[it.gameCheckInKey]?.status == CheckInStatus.NEED_VERIFY }
+    val hasError = roleEntries.any { statesByKey[it.gameCheckInKey]?.status == CheckInStatus.ERROR }
+    val summarySubtitle = when {
+        isCheckingInAll -> "正在执行游戏福利签到..."
+        hasNeedVerify -> "存在待验证角色，点击展开处理"
+        hasError -> "部分角色签到失败，点击展开重试"
+        allSigned -> "每日 00:05 后自动签到 · 今日已全部完成"
+        else -> "每日 00:05 后自动签到 · 点击展开详情"
+    }
+
+    val expandEnter = if (reduceMotion) {
+        EnterTransition.None
+    } else {
+        expandVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
+            fadeIn(animationSpec = AppMotionSpecs.ContentSpring)
+    }
+    val expandExit = if (reduceMotion) {
+        ExitTransition.None
+    } else {
+        shrinkVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
+            fadeOut(animationSpec = AppMotionSpecs.ContentSpring)
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(16.dp)
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .folmePress(headerInteraction, PressStyle.Card)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(interactionSource = headerInteraction, indication = null) {
+                        haptics.tick()
+                        onToggleExpanded()
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "每日签到",
+                            style = MiuixTheme.textStyles.body2,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                        val (badgeText, badgeColor) = when {
+                            hasNeedVerify -> "待验证" to GachaColors.NormalAmber
+                            allSigned -> "已全签 $signedTodayCount/${roleEntries.size}" to GachaColors.LuckyGreen
+                            else -> "$signedTodayCount/${roleEntries.size}" to MiuixTheme.colorScheme.primary
+                        }
+                        MiniBadge(text = badgeText, color = badgeColor)
+                    }
+                    Text(
+                        text = summarySubtitle,
+                        style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+                        color = if (hasNeedVerify || hasError) {
+                            GachaColors.NormalAmber
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        haptics.tap()
+                        onRunAllCheckIns()
+                    },
+                    enabled = !isCheckingInAll
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Refresh,
+                        contentDescription = "刷新并自动签到",
+                        tint = if (isCheckingInAll) {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        }
+                    )
+                }
+
+                Icon(
+                    imageVector = if (expanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                    contentDescription = if (expanded) "收起每日签到" else "展开每日签到",
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
             if (isCheckingInAll) {
+                Spacer(modifier = Modifier.height(8.dp))
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            roleEntries.forEachIndexed { index, entry ->
-                val state = statesByKey[entry.gameCheckInKey]
-                val game = entry.role.gameType
-                val roleTitle = entry.role.nickname.ifBlank { "UID ${entry.role.gameUid}" }
-                val subtitle = buildString {
-                    val regionLabel = entry.role.regionName.ifBlank { entry.session.region.badgeLabel }
-                    when {
-                        state?.isRunning == true -> append("正在签到...")
-                        state?.status == CheckInStatus.SIGNED -> {
-                            if (state.totalSignDays > 0) append("本月已签 ${state.totalSignDays} 天")
-                            if (state.todayAwardText.isNotBlank()) {
-                                if (isNotEmpty()) append(" · ")
-                                append(state.todayAwardText)
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandEnter,
+                exit = expandExit
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider()
+                    roleEntries.forEachIndexed { index, entry ->
+                        val state = statesByKey[entry.gameCheckInKey]
+                        val game = entry.role.gameType
+                        val roleTitle = entry.role.nickname.ifBlank { "UID ${entry.role.gameUid}" }
+                        val subtitle = buildString {
+                            val regionLabel = entry.role.regionName.ifBlank { entry.session.region.badgeLabel }
+                            when {
+                                state?.isRunning == true -> append("正在签到...")
+                                state?.status == CheckInStatus.SIGNED -> {
+                                    if (state.totalSignDays > 0) append("本月已签 ${state.totalSignDays} 天")
+                                    if (state.todayAwardText.isNotBlank()) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append(state.todayAwardText)
+                                    }
+                                    if (isEmpty()) append("今日已签到")
+                                }
+                                state != null && state.message.isNotBlank() -> append(state.message)
+                                state?.status == CheckInStatus.NOT_SIGNED -> {
+                                    append(regionLabel)
+                                    if (state.todayAwardText.isNotBlank()) {
+                                        append(" · 今日：")
+                                        append(state.todayAwardText)
+                                    } else {
+                                        append(" · 待签到")
+                                    }
+                                }
+                                else -> {
+                                    append(regionLabel)
+                                    append(" · UID ")
+                                    append(entry.role.gameUid)
+                                }
                             }
-                            if (isEmpty()) append("今日已签到")
                         }
-                        state != null && state.message.isNotBlank() -> append(state.message)
-                        state?.status == CheckInStatus.NOT_SIGNED -> {
-                            append(regionLabel)
-                            if (state.todayAwardText.isNotBlank()) {
-                                append(" · 今日：")
-                                append(state.todayAwardText)
-                            } else {
-                                append(" · 待签到")
-                            }
-                        }
-                        else -> {
-                            append(regionLabel)
-                            append(" · UID ")
-                            append(entry.role.gameUid)
+                        CheckInRowItem(
+                            badgeText = game.shortName,
+                            badgeColor = GachaColors.gameAccent(game),
+                            title = roleTitle,
+                            subtitle = subtitle,
+                            state = state,
+                            disableAction = isCheckingInAll,
+                            onAction = { onSignGameBenefit(entry.session, entry.role) }
+                        )
+                        if (index < roleEntries.lastIndex) {
+                            HorizontalDivider()
                         }
                     }
-                }
-                CheckInRowItem(
-                    badgeText = game.shortName,
-                    badgeColor = GachaColors.gameAccent(game),
-                    title = roleTitle,
-                    subtitle = subtitle,
-                    state = state,
-                    disableAction = isCheckingInAll,
-                    onAction = { onSignGameBenefit(entry.session, entry.role) }
-                )
-                if (index < roleEntries.lastIndex) {
-                    HorizontalDivider()
                 }
             }
         }
