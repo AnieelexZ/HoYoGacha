@@ -19,8 +19,8 @@ android {
         applicationId = "com.hoyogacha.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 229
-        versionName = "2.3.0-rc3"
+        versionCode = 230
+        versionName = "2.3.0-rc4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

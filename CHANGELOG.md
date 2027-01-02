@@ -2,6 +2,16 @@
 
 本项目所有重要变更均记录于此文件。
 
+## [v2.3.0-rc4] - 2027-01-02
+
+`versionCode = 230` · 预发布测试版（最低支持 Android 8.0 / API 26）
+
+### 柱状图「展开全部」动效打磨
+- **两段式展开与柱条生长**：将 `OverviewScreen.kt` 的 `BannerAnalysisCard` 内 `PityHistoryBarChart` 拆分为前 10 条（`initialPulls`）与剩余条数（`extraPulls`）两段；点击「展开全部」时前 10 条保持静止不重播，新增的第 11～N 条经 `AnimatedVisibility`（复用 `AppMotionSpecs.ExpandSizeSpring` / `ContentSpring`）弹簧撑开并自动播放一次柱条生长动画，顶部以 `9.dp` 间距与上半段无缝衔接。
+- **按钮平滑退场与收起防闪缩**：「展开全部」按钮改为 `AnimatedVisibility` 包裹平滑收起淡出；切换按钮仅在即将展开前重置 `showAllChart = false`，避免已展开全部时点击「收起柱状图」首帧先瞬缩回 10 条；全部过渡统一复用 `expandEnter` / `expandExit` 并在 `reduceMotion` 下回退为 `None`。
+
+---
+
 ## [v2.3.0-rc3] - 2027-01-02
 
 `versionCode = 229` · 预发布测试版（最低支持 Android 8.0 / API 26）

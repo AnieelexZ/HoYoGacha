@@ -1291,8 +1291,10 @@ private fun BannerAnalysisCard(
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(interactionSource = chartToggleInteraction, indication = null) {
                             haptics.tick()
+                            if (!expandedChart) {
+                                showAllChart = false
+                            }
                             expandedChart = !expandedChart
-                            if (!expandedChart) showAllChart = false
                         }
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1320,36 +1322,55 @@ private fun BannerAnalysisCard(
                 softPity = banner.softPity
             )
 
+            val expandEnter = if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                expandVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
+                    fadeIn(animationSpec = AppMotionSpecs.ContentSpring)
+            }
+            val expandExit = if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                shrinkVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
+                    fadeOut(animationSpec = AppMotionSpecs.ContentSpring)
+            }
+
             AnimatedVisibility(
                 visible = expandedChart,
-                enter = if (reduceMotion) {
-                    EnterTransition.None
-                } else {
-                    expandVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
-                        fadeIn(animationSpec = AppMotionSpecs.ContentSpring)
-                },
-                exit = if (reduceMotion) {
-                    ExitTransition.None
-                } else {
-                    shrinkVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
-                        fadeOut(animationSpec = AppMotionSpecs.ContentSpring)
-                }
+                enter = expandEnter,
+                exit = expandExit
             ) {
-                val shownPulls = remember(newestFirstPulls, showAllChart) {
-                    if (showAllChart) newestFirstPulls else newestFirstPulls.take(10)
-                }
-                val remaining = (newestFirstPulls.size - shownPulls.size).coerceAtLeast(0)
+                val initialPulls = remember(newestFirstPulls) { newestFirstPulls.take(10) }
+                val extraPulls = remember(newestFirstPulls) { newestFirstPulls.drop(10) }
                 Column(
                     modifier = Modifier.padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     HorizontalDivider()
-                    PityHistoryBarChart(
-                        pulls = shownPulls,
-                        maxPity = banner.maxPity,
-                        softPity = banner.softPity
-                    )
-                    if (remaining > 0) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        PityHistoryBarChart(
+                            pulls = initialPulls,
+                            maxPity = banner.maxPity,
+                            softPity = banner.softPity
+                        )
+                        AnimatedVisibility(
+                            visible = showAllChart && extraPulls.isNotEmpty(),
+                            enter = expandEnter,
+                            exit = expandExit
+                        ) {
+                            PityHistoryBarChart(
+                                pulls = extraPulls,
+                                maxPity = banner.maxPity,
+                                softPity = banner.softPity,
+                                modifier = Modifier.padding(top = 9.dp)
+                            )
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = !showAllChart && extraPulls.isNotEmpty(),
+                        enter = expandEnter,
+                        exit = expandExit
+                    ) {
                         TextButton(
                             text = "展开全部 (${newestFirstPulls.size} 条)",
                             onClick = {
