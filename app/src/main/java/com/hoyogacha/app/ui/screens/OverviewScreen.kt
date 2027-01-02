@@ -1,6 +1,8 @@
 package com.hoyogacha.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -76,6 +78,7 @@ import com.hoyogacha.app.ui.components.PityProgressBar
 import com.hoyogacha.app.ui.components.PressStyle
 import com.hoyogacha.app.ui.components.RarityDonutChart
 import com.hoyogacha.app.ui.components.SpringValue
+import com.hoyogacha.app.ui.components.TabularNumbersTextStyle
 import com.hoyogacha.app.ui.components.blockParentHorizontalSwipe
 import com.hoyogacha.app.ui.components.consumeHorizontalNestedScroll
 import com.hoyogacha.app.ui.components.folmePress
@@ -83,6 +86,7 @@ import com.hoyogacha.app.ui.components.rememberAnimatorDurationScale
 import com.hoyogacha.app.ui.components.rememberAppHaptics
 import com.hoyogacha.app.ui.components.runMotionFrames
 import com.hoyogacha.app.ui.components.scrollBoundaryHaptics
+import com.hoyogacha.app.ui.components.tabularNumbers
 import com.hoyogacha.app.ui.theme.GachaColors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -311,6 +315,11 @@ fun OverviewScreen(
         if (activeSlideScope == SlideScope.GAME || activeSlideScope == SlideScope.SUB_TAB) {
             translationX = slideOffsetPx
         }
+    }
+    val itemPlacementSpec = if (durationScale <= 0f || activeSlideScope != SlideScope.NONE) {
+        null
+    } else {
+        AppMotionSpecs.ListPlacementSpring
     }
 
     Box(
@@ -571,7 +580,15 @@ fun OverviewScreen(
                         key = { "banner_${game.code}_${it.bannerCode}" },
                         contentType = { "banner_card" }
                     ) { banner ->
-                        Box(modifier = belowSubTabsModifier) {
+                        Box(
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = null,
+                                    placementSpec = itemPlacementSpec,
+                                    fadeOutSpec = null
+                                )
+                                .then(belowSubTabsModifier)
+                        ) {
                             BannerAnalysisCard(
                                 game = game,
                                 banner = banner,
@@ -636,7 +653,15 @@ fun OverviewScreen(
                             key = { "rec_${it.record.gameCode}_${it.record.uid}_${it.record.id}" },
                             contentType = { "record_row" }
                         ) { displayItem ->
-                            Box(modifier = belowSubTabsModifier) {
+                            Box(
+                                modifier = Modifier
+                                    .animateItem(
+                                        fadeInSpec = null,
+                                        placementSpec = itemPlacementSpec,
+                                        fadeOutSpec = null
+                                    )
+                                    .then(belowSubTabsModifier)
+                            ) {
                                 RecordRowCard(game = game, item = displayItem)
                             }
                         }
@@ -832,7 +857,7 @@ private fun RecordsFilterCard(
                 }
                 Text(
                     text = summaryText,
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -955,7 +980,7 @@ private fun RecordRowCard(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = "${item.bannerName} · ${rec.time}",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -972,6 +997,7 @@ private fun RecordRowCard(
                 ) {
                     Text(
                         text = "${item.pityUsed} 抽",
+                        style = TabularNumbersTextStyle,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = GachaColors.HighRankGold
@@ -1076,6 +1102,7 @@ private fun KpiCard(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = value,
+            style = TabularNumbersTextStyle,
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             color = accent
@@ -1083,7 +1110,7 @@ private fun KpiCard(
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = subtitle,
-            style = MiuixTheme.textStyles.footnote2,
+            style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1098,6 +1125,7 @@ private fun BannerAnalysisCard(
     onInspectBannerRecords: () -> Unit
 ) {
     val haptics = rememberAppHaptics()
+    val reduceMotion = rememberAnimatorDurationScale() <= 0f
     // Collapsed by default so cards stay compact even with 50+ 5-star pulls
     var expandedChart by rememberSaveable(game.code, banner.bannerCode) {
         mutableStateOf(false)
@@ -1141,7 +1169,7 @@ private fun BannerAnalysisCard(
             ) {
                 Text(
                     text = "共 ${banner.totalPulls} 抽",
-                    style = MiuixTheme.textStyles.body2,
+                    style = MiuixTheme.textStyles.body2.tabularNumbers(),
                     color = MiuixTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1180,7 +1208,7 @@ private fun BannerAnalysisCard(
             }
             Text(
                 text = pitySummaryText,
-                style = MiuixTheme.textStyles.footnote1,
+                style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1188,7 +1216,7 @@ private fun BannerAnalysisCard(
             )
             Text(
                 text = "距硬保底 ${(banner.maxPity - banner.currentPity).coerceAtLeast(0)} 抽",
-                style = MiuixTheme.textStyles.footnote1,
+                style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                 fontWeight = FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -1294,10 +1322,18 @@ private fun BannerAnalysisCard(
 
             AnimatedVisibility(
                 visible = expandedChart,
-                enter = expandVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
-                    fadeIn(animationSpec = AppMotionSpecs.ContentSpring),
-                exit = shrinkVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
-                    fadeOut(animationSpec = AppMotionSpecs.ContentSpring)
+                enter = if (reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    expandVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
+                        fadeIn(animationSpec = AppMotionSpecs.ContentSpring)
+                },
+                exit = if (reduceMotion) {
+                    ExitTransition.None
+                } else {
+                    shrinkVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
+                        fadeOut(animationSpec = AppMotionSpecs.ContentSpring)
+                }
             ) {
                 val shownPulls = remember(newestFirstPulls, showAllChart) {
                     if (showAllChart) newestFirstPulls else newestFirstPulls.take(10)
@@ -1341,7 +1377,7 @@ private fun StatItem(label: String, value: String) {
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = value,
-            style = MiuixTheme.textStyles.body1,
+            style = MiuixTheme.textStyles.body1.tabularNumbers(),
             fontWeight = FontWeight.Bold,
             color = MiuixTheme.colorScheme.onSurface
         )

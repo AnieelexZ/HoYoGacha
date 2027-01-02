@@ -5,6 +5,7 @@ import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -31,6 +32,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -67,6 +69,9 @@ object AppMotionSpecs {
         FolmeSpring(damping = 0.92f, response = 0.35f).toSpringSpec()
     val ExpandSizeSpring: SpringSpec<IntSize> =
         FolmeSpring(damping = 0.92f, response = 0.35f).toSpringSpec()
+    val ListPlacementSpring: SpringSpec<IntOffset> =
+        FolmeSpring(damping = 0.92f, response = 0.35f)
+            .toSpringSpec(visibilityThreshold = IntOffset.VisibilityThreshold)
 }
 
 class SpringValue(initial: Float) {

@@ -1,6 +1,8 @@
 package com.hoyogacha.app.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,16 +24,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,6 +48,10 @@ import com.hoyogacha.app.ui.theme.GachaColors
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
+
+fun TextStyle.tabularNumbers(): TextStyle = copy(fontFeatureSettings = "tnum")
+
+internal val TabularNumbersTextStyle = TextStyle(fontFeatureSettings = "tnum")
 
 @Composable
 fun HyperPillChip(
@@ -94,6 +104,7 @@ fun RarityDonutChart(
     unknownNonHighCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = rememberAnimatorDurationScale() <= 0f
     val safeUnknown = unknownNonHighCount.coerceAtLeast(0)
     val sum = highCount + midCount + lowCount + safeUnknown
     val total = sum.coerceAtLeast(1)
@@ -103,10 +114,39 @@ fun RarityDonutChart(
     val unknownFraction = safeUnknown.toFloat() / total.toFloat()
     val trackColor = MiuixTheme.colorScheme.secondaryContainer
 
-    val highSweep = highFraction * 360f
-    val midSweep = midFraction * 360f
-    val lowSweep = lowFraction * 360f
-    val unknownSweep = unknownFraction * 360f
+    val reveal = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion && reveal.value < 1f) {
+            reveal.animateTo(1f, AppMotionSpecs.ContentSpring)
+        }
+    }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion && reveal.value < 1f) {
+            reveal.snapTo(1f)
+        }
+    }
+
+    val fractionSpec = if (reduceMotion) snap() else AppMotionSpecs.ContentSpring
+    val animHighFraction by animateFloatAsState(
+        targetValue = highFraction,
+        animationSpec = fractionSpec,
+        label = "donut_high"
+    )
+    val animMidFraction by animateFloatAsState(
+        targetValue = midFraction,
+        animationSpec = fractionSpec,
+        label = "donut_mid"
+    )
+    val animLowFraction by animateFloatAsState(
+        targetValue = lowFraction,
+        animationSpec = fractionSpec,
+        label = "donut_low"
+    )
+    val animUnknownFraction by animateFloatAsState(
+        targetValue = unknownFraction,
+        animationSpec = fractionSpec,
+        label = "donut_unknown"
+    )
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -132,6 +172,12 @@ fun RarityDonutChart(
                     size = arcSize,
                     style = Stroke(width = strokeWidth)
                 )
+
+                val revealFactor = reveal.value.coerceIn(0f, 1f)
+                val highSweep = animHighFraction.coerceIn(0f, 1f) * 360f * revealFactor
+                val midSweep = animMidFraction.coerceIn(0f, 1f) * 360f * revealFactor
+                val lowSweep = animLowFraction.coerceIn(0f, 1f) * 360f * revealFactor
+                val unknownSweep = animUnknownFraction.coerceIn(0f, 1f) * 360f * revealFactor
 
                 var startAngle = -90f
                 if (highSweep > 0.5f) {
@@ -186,7 +232,7 @@ fun RarityDonutChart(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = "$sum",
-                    style = MiuixTheme.textStyles.title3,
+                    style = MiuixTheme.textStyles.title3.tabularNumbers(),
                     fontWeight = FontWeight.Bold,
                     color = MiuixTheme.colorScheme.onSurface
                 )
@@ -266,7 +312,7 @@ private fun RarityLegendRow(
         }
         Text(
             text = "$count (${String.format(Locale.US, "%.2f", percentage)}%)",
-            style = MiuixTheme.textStyles.footnote1,
+            style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             softWrap = false
@@ -281,11 +327,12 @@ fun PityProgressBar(
     softPity: Int,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = rememberAnimatorDurationScale() <= 0f
     val safeMax = maxPity.coerceAtLeast(1)
     val rawRatio = (currentPity.toFloat() / safeMax.toFloat()).coerceIn(0f, 1f)
     val animRatio by animateFloatAsState(
         targetValue = rawRatio,
-        animationSpec = AppMotionSpecs.ContentSpring,
+        animationSpec = if (reduceMotion) snap() else AppMotionSpecs.ContentSpring,
         label = "pity_progress"
     )
     val softRatio = (softPity.toFloat() / safeMax.toFloat()).coerceIn(0f, 1f)
@@ -411,6 +458,7 @@ fun HighRankHorizontalStrip(
                 ) {
                     Text(
                         text = "${pull.pityUsed}抽",
+                        style = TabularNumbersTextStyle,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = pityColor,
@@ -429,18 +477,33 @@ fun PityHistoryBarChart(
     softPity: Int,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = rememberAnimatorDurationScale() <= 0f
+    val reveal = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion && reveal.value < 1f) {
+            reveal.animateTo(1f, AppMotionSpecs.ContentSpring)
+        }
+    }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion && reveal.value < 1f) {
+            reveal.snapTo(1f)
+        }
+    }
+
     val safeMax = maxPity.coerceAtLeast(1)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        pulls.forEach { pull ->
+        pulls.forEachIndexed { index, pull ->
             val ratio = (pull.pityUsed.toFloat() / safeMax.toFloat()).coerceIn(0.06f, 1f)
             val barColor = when {
                 pull.pityUsed <= (softPity * 0.55f).toInt() -> GachaColors.LuckyGreen
                 pull.pityUsed < softPity -> GachaColors.NormalAmber
                 else -> GachaColors.UnluckyCoral
             }
+            // Subtle capped stagger across the first 8 rows without dragging out large lists
+            val staggerStart = index.coerceAtMost(8) * 0.03f
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -476,13 +539,25 @@ fun PityHistoryBarChart(
                         modifier = Modifier
                             .fillMaxWidth(ratio)
                             .heightIn(min = 18.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(barColor),
+                            .drawBehind {
+                                val progress = ((reveal.value - staggerStart) / (1f - staggerStart))
+                                    .coerceIn(0f, 1f)
+                                val barWidth = size.width * progress
+                                if (barWidth > 0f) {
+                                    val radius = size.height / 2f
+                                    drawRoundRect(
+                                        color = barColor,
+                                        size = Size(barWidth, size.height),
+                                        cornerRadius = CornerRadius(radius, radius)
+                                    )
+                                }
+                            },
                         contentAlignment = Alignment.CenterEnd
                     ) {
                         if (ratio > 0.22f) {
                             Text(
                                 text = "${pull.pityUsed}",
+                                style = TabularNumbersTextStyle,
                                 fontSize = 11.sp,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
@@ -495,6 +570,7 @@ fun PityHistoryBarChart(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "${pull.pityUsed}",
+                            style = TabularNumbersTextStyle,
                             fontSize = 11.sp,
                             color = barColor,
                             fontWeight = FontWeight.Bold,
