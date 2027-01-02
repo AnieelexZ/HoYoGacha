@@ -2,6 +2,43 @@
 
 本项目所有重要变更均记录于此文件。
 
+## [v2.3.0-rc3] - 2027-01-02
+
+`versionCode = 229` · 预发布测试版（最低支持 Android 8.0 / API 26）
+
+### 数据可视化、列表动效与等宽数字优化
+- **列表重排弹簧 Token 与平滑重排**：在 `MotionPhysics.kt` 的 `AppMotionSpecs` 中新增 `ListPlacementSpring`（`FolmeSpring(0.92f, 0.35f)` + `IntOffset.VisibilityThreshold`）；为 `OverviewScreen` 的卡池卡片（`visibleBanners`）与抽卡明细（`filteredRecords`）挂载 `Modifier.animateItem(fadeInSpec = null, placementSpec = itemPlacementSpec, fadeOutSpec = null)`，与横向离屏滑切及系统减弱动效互斥隔离；`BannerAnalysisCard` 柱状图展开/收起同步支持 `reduceMotion` 退化为无动画。
+- **图表轻量入场与减弱动效回退**：`RarityDonutChart` 新增首次挂载弧度展开与数据切换平滑过渡（不随切游戏归零闪白）；`PityProgressBar` 接入 `reduceMotion` 回退 `snap()`；`PityHistoryBarChart` 通过单 `Animatable` 与 `drawBehind` 绘制柱体圆角矩形宽度（前 8 行轻微错峰），保持基于目标 `ratio` 的布局与数字位置判定，消除动画中途跳位与重排。
+- **全局等宽数字对齐**：在 `Charts.kt` 提供 `TextStyle.tabularNumbers()` 扩展，为环形图中心总数与图例、高星横向抽数、柱状图抽数、概览 KPI 数值与副标题、卡池总抽数/垫抽摘要/距硬保底/`StatItem`、筛选统计及抽卡明细时间戳/抽数统一启用 `fontFeatureSettings = "tnum"`。
+
+---
+
+## [v2.3.0-rc2] - 2027-01-02
+
+`versionCode = 228` · 预发布测试版（最低支持 Android 8.0 / API 26）
+
+### 新增功能与实时便笺调整
+- **北京时间 00:05 后静默自动每日签到**：`CheckInCacheStore` 新增 `isAfterDailyAutoCheckInWindow`（按 `Asia/Shanghai` 判断 `≥ 00:05`，避开零点接口拥挤）与每角色 30 分钟冷却记录；`MainViewModel` 在冷启动延迟 `2500ms` 后及前台 `ON_RESUME` 延迟 `600ms` 后于 `Dispatchers.IO` 静默执行未签到角色的游戏福利签到，触发人机验证时不弹窗打断（仅标记 `NEED_VERIFY`），成功新签角色后弹出提示，手动点击签到优先取消后台任务。
+- **原神与星铁实时便笺调整**：将原神实时便笺指标顺序调整为「每日委托 → 探索派遣 → 洞天财瓮 → 砺行修远 → 周本减半」；移除米游社官方实时便笺已下线且无有效数据的星铁「委托派遣」栏目。
+
+### P2 / P3 性能、稳定性与构建打磨
+- **冷启动与列表性能优化**：`MainViewModel.Factory` 将 7 个非首帧依赖改为惰性提供；抽卡链接预览解析切至 `Dispatchers.Default` 独立流；`OverviewScreen` / `ProfileScreen` 补齐 `LazyColumn` `contentType` 与筛选 Chip 稳定 `key`；`ItemAvatar` 提升渐变画刷常量并缓存圆角形状；`ProfileScreen` 60 秒相对时间刷新随 `ON_START`/`ON_STOP` 启停并将 `SimpleDateFormat` 替换为 `DateTimeFormatter`；浅/深色 `themes.xml` 补齐 `android:windowBackground` 减轻冷启动闪白。
+- **交互细节与边界修复**：同步中禁止删除账号并重置筛选态；`loadDemoData` 增加 `AtomicBoolean` 防重入；签到状态查询改为按角色独立追踪；更新弹窗新增「重新检查」支持强制刷新；通行证卡片刷新角色时展示状态提示；横屏 MIUI 经典三键导航栏识别兼顾左右 inset；`AndroidManifest.xml` 补充 `smallestScreenSize`。
+- **网络、编解码与构建精简**：提取公共 `OkHttpClient.executeCancellable` 并为全部客户端补齐 `callTimeout`；`AppUpdateChecker` 增加镜像轮询取消检查与 HTTPS 防降级；签到月度奖励缓存按北京自然月隔离；云游戏抓链正则收紧 `.com` 后域名边界；`UigfV4Codec` 降级导出过滤空账号列表并校验非空，原神导入统一归一化 `uigf_gacha_type = 400 -> 301`；`GachaStatisticsCalculator` 支持 10 位 `yyyy-MM-dd` 日期兜底；移除无用 `lifecycle-runtime-ktx` 依赖、清理冗余代码与 `AppIcons` 路径样板，新增 `zh` 资源裁剪、`packaging` 精简并收紧 R8 混淆规则（显式保留 `@JavascriptInterface`）。
+
+---
+
+## [v2.3.0-rc1] - 2027-01-01
+
+`versionCode = 227` · 预发布测试版（最低支持 Android 8.0 / API 26）
+
+### P0 / P1 稳定性、安全与核心体验修复
+- **并发、取消与生命周期加固**：修复抽卡同步与 ZZZ 官方统计取消协程后底层 OkHttp 请求未及时中止的问题；修复同步任务并发重入、Geetest 验证通道互斥竞态、账号删除与通行证退出时的缓存及校验残留；UIGF JSON 导入增加 25 MB 有界流式读取并改用无全量 DOM 分配的顶层格式探测。
+- **安全边界与防误判修复**：`AppUpdateChecker` 严格拦截路径穿越与编码斜杠 URL 劫持；`PassportSessionStore` 单条损坏会话容错跳过而不清空全部凭证；`GachaAccountEntity.isDemoAccount` 仅匹配固定演示 UID 与前缀避免误伤重命名的真实账号；补齐歪池判定 `itemId = "0"` 名称兜底与异常时间戳容错。
+- **交互与提示打磨**：完善同步中返回键拦截与抽卡明细子页返回栈；修复 120Hz 慢滑滚动碰边触感累积；优化图标缓存部分失败后的短窗口重试策略；统一全应用外部链接打开与权限异常容错提示。
+
+---
+
 ## [v2.2.1] - 2027-01-01
 
 `versionCode = 226` · 正式签名 Release 构建（最低支持 Android 8.0 / API 26）
