@@ -1,5 +1,14 @@
 package com.hoyogacha.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,13 +36,20 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hoyogacha.app.BuildConfig
+import com.hoyogacha.app.data.remote.AppUpdateDownloadState
+import com.hoyogacha.app.data.remote.AppUpdateInfo
 import com.hoyogacha.app.data.remote.AppUpdateState
 import com.hoyogacha.app.domain.UigfExportVersion
 import com.hoyogacha.app.ui.MainUiState
+import com.hoyogacha.app.ui.components.AppMotionSpecs
+import com.hoyogacha.app.ui.components.rememberAnimatorDurationScale
 import com.hoyogacha.app.ui.components.rememberAppHaptics
 import com.hoyogacha.app.ui.components.scrollBoundaryHaptics
+import com.hoyogacha.app.ui.components.tabularNumbers
+import com.hoyogacha.app.ui.theme.GachaColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -64,6 +80,9 @@ fun AboutScreen(
     onForceCheckForUpdate: () -> Unit = onCheckForUpdate,
     onOpenUpdateDialog: () -> Unit,
     onDismissUpdateDialog: () -> Unit,
+    onStartUpdateDownload: (AppUpdateInfo) -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onInstallUpdateApk: (String) -> Unit = {},
     onNotifyMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -216,22 +235,49 @@ fun AboutScreen(
                     }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                val downloadState = uiState.appUpdateDownloadState
                 ArrowPreference(
                     title = "检查正式版更新",
-                    summary = when (updateState) {
-                        AppUpdateState.Idle -> "当前版本 v${BuildConfig.VERSION_NAME} · 点击检查最新正式版"
-                        AppUpdateState.Checking -> "正在多线路检查最新正式版..."
-                        is AppUpdateState.UpToDate -> "当前已是最新正式版 (${updateState.latestTag})"
-                        is AppUpdateState.UpdateAvailable -> "发现新正式版 ${updateState.info.tagName} · 点击查看并下载"
-                        is AppUpdateState.Error -> "${updateState.message} · 点击重试"
+                    summary = when (downloadState) {
+                        is AppUpdateDownloadState.Downloading -> {
+                            if (downloadState.totalBytes > 0L) {
+                                val pct = ((downloadState.downloadedBytes * 100L) / downloadState.totalBytes)
+                                    .coerceIn(0L, 100L)
+                                "正在下载 ${downloadState.tagName} · $pct%"
+                            } else {
+                                "正在下载 ${downloadState.tagName}..."
+                            }
+                        }
+
+                        is AppUpdateDownloadState.Verifying ->
+                            "正在校验 ${downloadState.tagName} 安装包..."
+
+                        is AppUpdateDownloadState.ReadyToInstall ->
+                            "新版本已就绪 · 点击立即安装"
+
+                        else -> when (updateState) {
+                            AppUpdateState.Idle -> "当前版本 v${BuildConfig.VERSION_NAME} · 点击检查最新正式版"
+                            AppUpdateState.Checking -> "正在多线路检查最新正式版..."
+                            is AppUpdateState.UpToDate -> "当前已是最新正式版 (${updateState.latestTag})"
+                            is AppUpdateState.UpdateAvailable -> "发现新正式版 ${updateState.info.tagName} · 点击查看并下载"
+                            is AppUpdateState.Error -> "${updateState.message} · 点击重试"
+                        }
                     },
                     enabled = updateState !is AppUpdateState.Checking,
                     onClick = {
                         haptics.tap()
-                        if (updateState is AppUpdateState.UpdateAvailable) {
-                            onOpenUpdateDialog()
-                        } else {
-                            onCheckForUpdate()
+                        when {
+                            downloadState is AppUpdateDownloadState.ReadyToInstall -> {
+                                onInstallUpdateApk(downloadState.apkFilePath)
+                            }
+
+                            downloadState is AppUpdateDownloadState.Downloading ||
+                                downloadState is AppUpdateDownloadState.Verifying ||
+                                updateState is AppUpdateState.UpdateAvailable -> {
+                                onOpenUpdateDialog()
+                            }
+
+                            else -> onCheckForUpdate()
                         }
                     }
                 )
@@ -248,8 +294,9 @@ fun AboutScreen(
         }
     }
 
-    // Dialog: Update available (zero extra permissions — opens system browser)
+    // Dialog: Update available (in-app multi-mirror download + SHA-256 verify + install)
     val availableUpdate = (updateState as? AppUpdateState.UpdateAvailable)?.info
+    val reduceMotion = rememberAnimatorDurationScale() <= 0f
     GlassDialog(
         show = uiState.showUpdateDialog && availableUpdate != null,
         backdrop = backdrop,
@@ -270,10 +317,37 @@ fun AboutScreen(
         onDismissRequest = onDismissUpdateDialog
     ) {
         if (availableUpdate != null) {
+            val activeDownloadState = uiState.appUpdateDownloadState.takeIf { state ->
+                when (state) {
+                    is AppUpdateDownloadState.Downloading -> state.tagName == availableUpdate.tagName
+                    is AppUpdateDownloadState.Verifying -> state.tagName == availableUpdate.tagName
+                    is AppUpdateDownloadState.ReadyToInstall -> state.tagName == availableUpdate.tagName
+                    is AppUpdateDownloadState.Failed -> state.tagName == availableUpdate.tagName
+                    AppUpdateDownloadState.Idle -> false
+                }
+            } ?: AppUpdateDownloadState.Idle
+
+            val progressEnter = remember(reduceMotion) {
+                if (reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    expandVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
+                        fadeIn(animationSpec = AppMotionSpecs.ContentSpring)
+                }
+            }
+            val progressExit = remember(reduceMotion) {
+                if (reduceMotion) {
+                    ExitTransition.None
+                } else {
+                    shrinkVertically(animationSpec = AppMotionSpecs.ExpandSizeSpring) +
+                        fadeOut(animationSpec = AppMotionSpecs.ContentSpring)
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 320.dp)
+                        .heightIn(max = 280.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -296,55 +370,198 @@ fun AboutScreen(
                         )
                     }
                 }
-                GlassDialogButton(
-                    onClick = {
-                        haptics.confirm()
-                        if (safeOpenUri(availableUpdate.apkDownloadUrl.ifBlank { availableUpdate.releaseUrl })) {
-                            onDismissUpdateDialog()
-                        }
-                    },
-                    role = GlassDialogButtonRole.Primary,
-                    modifier = Modifier.fillMaxWidth()
+
+                AnimatedVisibility(
+                    visible = activeDownloadState !is AppUpdateDownloadState.Idle,
+                    enter = progressEnter,
+                    exit = progressExit
                 ) {
-                    Text("浏览器下载安装包")
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    GlassDialogButton(
-                        onClick = {
-                            haptics.tap()
-                            if (safeOpenUri(availableUpdate.releaseUrl)) {
-                                onDismissUpdateDialog()
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        when (activeDownloadState) {
+                            is AppUpdateDownloadState.Downloading -> {
+                                if (activeDownloadState.totalBytes > 0L) {
+                                    val targetProgress = (
+                                        activeDownloadState.downloadedBytes.toFloat() /
+                                            activeDownloadState.totalBytes.toFloat()
+                                        ).coerceIn(0f, 1f)
+                                    val animatedProgress by animateFloatAsState(
+                                        targetValue = targetProgress,
+                                        animationSpec = if (reduceMotion) snap() else AppMotionSpecs.ContentSpring,
+                                        label = "update_download_progress"
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = animatedProgress,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                                Text(
+                                    text = formatDownloadProgressText(activeDownloadState),
+                                    style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
                             }
-                        },
-                        role = GlassDialogButtonRole.Normal,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("GitHub 发布页")
-                    }
-                    GlassDialogButton(
-                        onClick = {
-                            haptics.tap()
-                            onDismissUpdateDialog()
-                            onForceCheckForUpdate()
-                        },
-                        role = GlassDialogButtonRole.Normal,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("重新检查")
+
+                            is AppUpdateDownloadState.Verifying -> {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                Text(
+                                    text = "正在校验安装包 SHA-256 完整性...",
+                                    style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            }
+
+                            is AppUpdateDownloadState.ReadyToInstall -> {
+                                LinearProgressIndicator(
+                                    progress = 1f,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    text = "下载并校验完成，点击「立即安装」开始更新",
+                                    style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+                                    color = MiuixTheme.colorScheme.primary
+                                )
+                            }
+
+                            is AppUpdateDownloadState.Failed -> {
+                                Text(
+                                    text = activeDownloadState.message,
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = GachaColors.OffBannerRed
+                                )
+                            }
+
+                            AppUpdateDownloadState.Idle -> Unit
+                        }
                     }
                 }
-                GlassDialogButton(
-                    onClick = {
-                        haptics.tap()
-                        onDismissUpdateDialog()
-                    },
-                    role = GlassDialogButtonRole.Normal,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("暂不更新")
+
+                when (activeDownloadState) {
+                    is AppUpdateDownloadState.Downloading,
+                    is AppUpdateDownloadState.Verifying -> {
+                        GlassDialogButton(
+                            onClick = {
+                                haptics.tap()
+                                onDismissUpdateDialog()
+                            },
+                            role = GlassDialogButtonRole.Primary,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("后台下载")
+                        }
+                        GlassDialogButton(
+                            onClick = {
+                                haptics.tap()
+                                onCancelUpdateDownload()
+                            },
+                            role = GlassDialogButtonRole.Normal,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("取消下载")
+                        }
+                    }
+
+                    is AppUpdateDownloadState.ReadyToInstall -> {
+                        GlassDialogButton(
+                            onClick = {
+                                haptics.confirm()
+                                onInstallUpdateApk(activeDownloadState.apkFilePath)
+                            },
+                            role = GlassDialogButtonRole.Primary,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("立即安装")
+                        }
+                        GlassDialogButton(
+                            onClick = {
+                                haptics.tap()
+                                onDismissUpdateDialog()
+                            },
+                            role = GlassDialogButtonRole.Normal,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("暂不更新")
+                        }
+                    }
+
+                    AppUpdateDownloadState.Idle,
+                    is AppUpdateDownloadState.Failed -> {
+                        val preferredUrls = availableUpdate.preferredDownloadUrls
+                        val preferredBrowserUrl = preferredUrls.firstOrNull() ?: availableUpdate.releaseUrl
+                        GlassDialogButton(
+                            onClick = {
+                                haptics.confirm()
+                                if (preferredUrls.isNotEmpty()) {
+                                    onStartUpdateDownload(availableUpdate)
+                                } else if (safeOpenUri(availableUpdate.releaseUrl)) {
+                                    onDismissUpdateDialog()
+                                }
+                            },
+                            role = GlassDialogButtonRole.Primary,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (preferredUrls.isNotEmpty()) "应用内下载并安装" else "浏览器下载安装包")
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GlassDialogButton(
+                                onClick = {
+                                    haptics.tap()
+                                    if (safeOpenUri(preferredBrowserUrl)) {
+                                        onDismissUpdateDialog()
+                                    }
+                                },
+                                role = GlassDialogButtonRole.Normal,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("浏览器下载")
+                            }
+                            GlassDialogButton(
+                                onClick = {
+                                    haptics.tap()
+                                    if (safeOpenUri(availableUpdate.releaseUrl)) {
+                                        onDismissUpdateDialog()
+                                    }
+                                },
+                                role = GlassDialogButtonRole.Normal,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("GitHub 发布页")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GlassDialogButton(
+                                onClick = {
+                                    haptics.tap()
+                                    onDismissUpdateDialog()
+                                    onForceCheckForUpdate()
+                                },
+                                role = GlassDialogButtonRole.Normal,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("重新检查")
+                            }
+                            GlassDialogButton(
+                                onClick = {
+                                    haptics.tap()
+                                    onDismissUpdateDialog()
+                                },
+                                role = GlassDialogButtonRole.Normal,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("暂不更新")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -432,5 +649,47 @@ fun AboutScreen(
                 Text("确定")
             }
         }
+    }
+}
+
+private fun formatDownloadProgressText(state: AppUpdateDownloadState.Downloading): String {
+    val downloadedMib = state.downloadedBytes.toDouble() / (1024.0 * 1024.0)
+    val speedPart = if (state.speedBytesPerSec > 0L) {
+        " · ${formatTransferSpeed(state.speedBytesPerSec)}"
+    } else {
+        ""
+    }
+    return if (state.totalBytes > 0L) {
+        val totalMib = state.totalBytes.toDouble() / (1024.0 * 1024.0)
+        val pct = ((state.downloadedBytes * 100L) / state.totalBytes).coerceIn(0L, 100L)
+        String.format(
+            Locale.US,
+            "%s · %.2f / %.2f MiB · %d%%%s",
+            state.sourceLabel,
+            downloadedMib,
+            totalMib,
+            pct,
+            speedPart
+        )
+    } else {
+        String.format(
+            Locale.US,
+            "%s · %.2f MiB%s",
+            state.sourceLabel,
+            downloadedMib,
+            speedPart
+        )
+    }
+}
+
+private fun formatTransferSpeed(bytesPerSec: Long): String {
+    return when {
+        bytesPerSec >= 1024L * 1024L ->
+            String.format(Locale.US, "%.1f MB/s", bytesPerSec.toDouble() / (1024.0 * 1024.0))
+
+        bytesPerSec >= 1024L ->
+            String.format(Locale.US, "%.0f KB/s", bytesPerSec.toDouble() / 1024.0)
+
+        else -> "$bytesPerSec B/s"
     }
 }

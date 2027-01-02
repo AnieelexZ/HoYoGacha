@@ -1,5 +1,6 @@
 package com.hoyogacha.app
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -7,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.provider.Settings
 import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -15,6 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +27,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import com.hoyogacha.app.data.remote.AppUpdateDownloadState
 import com.hoyogacha.app.domain.UigfExportVersion
 import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.ui.components.AppIcons
@@ -97,6 +101,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
@@ -138,7 +143,8 @@ class MainActivity : ComponentActivity() {
                         checkInRemoteClientProvider = { app.checkInRemoteClient },
                         redeemCodeCacheStoreProvider = { app.redeemCodeCacheStore },
                         redeemCodeRemoteClientProvider = { app.redeemCodeRemoteClient },
-                        appUpdateCheckerProvider = { app.appUpdateChecker }
+                        appUpdateCheckerProvider = { app.appUpdateChecker },
+                        appUpdateDownloaderProvider = { app.appUpdateDownloader }
                     )
                 )
                 HoYoGachaRoot(viewModel = viewModel)
@@ -416,6 +422,84 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
         }
     }
 
+    var pendingInstallApkPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastAutoLaunchedApkKey by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun startApkInstallerIntent(apkFile: File) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(installIntent)
+        }.onFailure {
+            viewModel.notifyMessage("无法拉起系统安装器，请检查系统设置")
+        }
+    }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val pendingPath = pendingInstallApkPath
+        pendingInstallApkPath = null
+        if (!pendingPath.isNullOrBlank()) {
+            if (context.packageManager.canRequestPackageInstalls()) {
+                val apkFile = File(pendingPath)
+                if (apkFile.isFile) {
+                    startApkInstallerIntent(apkFile)
+                } else {
+                    viewModel.resetAppUpdateDownloadState()
+                    viewModel.notifyMessage("安装包文件已失效，请重新下载")
+                }
+            } else {
+                viewModel.notifyMessage("未授予「安装未知应用」权限，请开启后点击「立即安装」")
+            }
+        }
+    }
+
+    fun launchApkInstall(apkFilePath: String) {
+        val apkFile = File(apkFilePath)
+        if (!apkFile.isFile) {
+            viewModel.resetAppUpdateDownloadState()
+            viewModel.notifyMessage("安装包文件不存在，请重新下载")
+            return
+        }
+        if (context.packageManager.canRequestPackageInstalls()) {
+            startApkInstallerIntent(apkFile)
+        } else {
+            pendingInstallApkPath = apkFilePath
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            )
+            runCatching {
+                unknownSourcesLauncher.launch(settingsIntent)
+            }.onFailure {
+                pendingInstallApkPath = null
+                viewModel.notifyMessage("无法打开系统授权页，请手动授予「安装未知应用」权限")
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.appUpdateDownloadState) {
+        val ready = uiState.appUpdateDownloadState as? AppUpdateDownloadState.ReadyToInstall
+        if (ready != null) {
+            val key = "${ready.tagName}|${ready.apkFilePath}"
+            if (lastAutoLaunchedApkKey != key) {
+                lastAutoLaunchedApkKey = key
+                haptics.confirm()
+                launchApkInstall(ready.apkFilePath)
+            }
+        } else if (uiState.appUpdateDownloadState is AppUpdateDownloadState.Idle) {
+            lastAutoLaunchedApkKey = null
+        }
+    }
+
     val navItems = remember {
         AppTab.entries.map { tab ->
             GlassNavigationItem(
@@ -680,6 +764,9 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             onForceCheckForUpdate = { viewModel.checkForFormalUpdate(forceRefresh = true) },
                             onOpenUpdateDialog = viewModel::openUpdateDialog,
                             onDismissUpdateDialog = viewModel::dismissUpdateDialog,
+                            onStartUpdateDownload = viewModel::startAppUpdateDownload,
+                            onCancelUpdateDownload = viewModel::cancelAppUpdateDownload,
+                            onInstallUpdateApk = ::launchApkInstall,
                             onNotifyMessage = viewModel::notifyMessage
                         )
                     }

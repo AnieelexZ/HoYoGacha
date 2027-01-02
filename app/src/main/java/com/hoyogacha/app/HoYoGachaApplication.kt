@@ -12,6 +12,7 @@ import com.hoyogacha.app.data.local.PassportSessionStore
 import com.hoyogacha.app.data.local.RedeemCodeCacheStore
 import com.hoyogacha.app.data.local.UserPreferencesStore
 import com.hoyogacha.app.data.remote.AppUpdateChecker
+import com.hoyogacha.app.data.remote.AppUpdateDownloader
 import com.hoyogacha.app.data.remote.CheckInRemoteClient
 import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
 import com.hoyogacha.app.data.remote.GachaApiClient
@@ -130,6 +131,13 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
                 .readTimeout(6, TimeUnit.SECONDS)
                 .callTimeout(8, TimeUnit.SECONDS)
                 .build()
+        )
+    }
+
+    val appUpdateDownloader: AppUpdateDownloader by lazy {
+        AppUpdateDownloader(
+            context = this,
+            baseHttpClient = sharedHttpClient
         )
     }
 

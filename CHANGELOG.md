@@ -2,6 +2,17 @@
 
 本项目所有重要变更均记录于此文件。
 
+## [v2.4.0-rc2] - 2027-01-02
+
+`versionCode = 233` · 预发布测试版（最低支持 Android 8.0 / API 26）
+
+### 国内 CDN 镜像分发与应用内下载安装闭环
+- **发布脚本同步 APK 到 `gh-pages` 与多镜像元数据**：更新 `.github/scripts/publish_update_metadata.py`，支持优先读取 `APK_PATH` 或通过 `gh release download` 回退拉取正式版 APK，单提交 `--force` 同步至 `gh-pages` 分支的 `apk/<apk_name>` 并刷新 jsDelivr 缓存，同时在 `latest.json` 中向后兼容新增 `apkMirrorUrls`（依次为 Fastly jsDelivr、jsDelivr CDN、GitHub Pages），Gitee 镜像仓库保持仅托管轻量元数据文件。
+- **严格下载白名单与多线路流式下载器**：在 `AppUpdateChecker` 中新增 `apkMirrorUrls` 解析、`preferredDownloadUrls` 及严格的白名单校验函数 `sanitizeDownloadUrl`（仅放行 HTTPS 与 4 类受信任域名/前缀路径，拦截路径穿越、控制字符与 userinfo）；新增 `AppUpdateDownloader` 实现私有缓存目录 `cacheDir/updates/` 零存储权限下载、同版本 SHA-256 缓存复用与旧包自动清理、多线路自动回退、流式 SHA-256 完整性校验、80ms 节流进度与实时网速上报以及取消即时清理 `.part`。
+- **应用内下载进度、权限引导与自动唤起安装**：在 `AndroidManifest.xml` 中新增 `REQUEST_INSTALL_PACKAGES` 权限与 `${applicationId}.fileprovider`（`res/xml/file_paths.xml`）；`MainViewModel` 接入 `AppUpdateDownloadState` 状态流与下载/取消/重置控制；`MainActivity` 封装 `launchApkInstall`，未授权「安装未知应用」时自动跳转系统设置并在返回已授权后自动接续拉起系统安装器；`AboutScreen` 更新列表项与 `GlassDialog` 新增 `AnimatedVisibility` 进度条、`tabularNumbers()` 实时线路/网速展示及后台下载/取消/立即安装状态切换。
+
+---
+
 ## [v2.4.0-rc1] - 2027-01-02
 
 `versionCode = 232` · 预发布测试版（最低支持 Android 8.0 / API 26）

@@ -33,8 +33,15 @@ data class AppUpdateInfo(
     val apkName: String,
     val apkSizeBytes: Long,
     val apkDownloadUrl: String,
-    val apkSha256: String
-)
+    val apkSha256: String,
+    val apkMirrorUrls: List<String> = emptyList()
+) {
+    val preferredDownloadUrls: List<String>
+        get() = (apkMirrorUrls + listOf(apkDownloadUrl))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+}
 
 @Immutable
 sealed interface AppUpdateState {
@@ -327,6 +334,13 @@ class AppUpdateChecker internal constructor(
             }
             val rawSha256 = root["apkSha256"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             val apkSha256 = rawSha256.removePrefix("sha256:").removePrefix("SHA256:").trim()
+            val apkMirrorUrls = (root["apkMirrorUrls"] as? JsonArray)
+                ?.mapNotNull { element ->
+                    val raw = (element as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    if (raw.isEmpty()) null else sanitizeDownloadUrl(raw)
+                }
+                ?.distinct()
+                .orEmpty()
 
             return AppUpdateState.UpdateAvailable(
                 AppUpdateInfo(
@@ -338,7 +352,8 @@ class AppUpdateChecker internal constructor(
                     apkName = apkName,
                     apkSizeBytes = apkSizeBytes,
                     apkDownloadUrl = apkDownloadUrl,
-                    apkSha256 = apkSha256
+                    apkSha256 = apkSha256,
+                    apkMirrorUrls = apkMirrorUrls
                 )
             )
         }
@@ -539,6 +554,57 @@ class AppUpdateChecker internal constructor(
                 return fallback
             }
             return parsed.toString()
+        }
+
+        internal fun sanitizeDownloadUrl(rawUrl: String): String? {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isEmpty() || trimmed.any { it.isISOControl() || it == '\\' }) {
+                return null
+            }
+            val lower = trimmed.lowercase()
+            if (lower.contains("%2f") || lower.contains("%5c") || lower.contains("..")) {
+                return null
+            }
+            val parsed = trimmed.toHttpUrlOrNull() ?: return null
+            if (!parsed.isHttps) return null
+            if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
+
+            val rawPath = parsed.encodedPath
+            if (rawPath.split('/').any { seg ->
+                    val decoded = runCatching { URLDecoder.decode(seg, "UTF-8") }.getOrDefault(seg)
+                    decoded == "." || decoded == ".." || decoded.contains('/') || decoded.contains('\\')
+                }
+            ) {
+                return null
+            }
+
+            val host = parsed.host.lowercase()
+            val segments = parsed.pathSegments
+            val allowed = when (host) {
+                "fastly.jsdelivr.net", "cdn.jsdelivr.net" ->
+                    segments.size >= 5 &&
+                        segments[0] == "gh" &&
+                        segments[1] == "AnieelexZ" &&
+                        segments[2] == "HoYoGacha@gh-pages" &&
+                        segments[3] == "apk" &&
+                        segments.last().isNotEmpty()
+
+                "anieelexz.github.io" ->
+                    segments.size >= 3 &&
+                        segments[0] == "HoYoGacha" &&
+                        segments[1] == "apk" &&
+                        segments.last().isNotEmpty()
+
+                "github.com" ->
+                    segments.size >= 4 &&
+                        segments[0] == "AnieelexZ" &&
+                        segments[1] == "HoYoGacha" &&
+                        segments[2] == "releases" &&
+                        segments.last().isNotEmpty()
+
+                else -> false
+            }
+            return if (allowed) parsed.toString() else null
         }
     }
 }

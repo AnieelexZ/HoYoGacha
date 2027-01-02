@@ -18,6 +18,9 @@ import com.hoyogacha.app.data.local.UserPreferencesStore
 import com.hoyogacha.app.data.local.ZzzOfficialBannerSummaryEntity
 import com.hoyogacha.app.data.local.ZzzOfficialSRankRecordEntity
 import com.hoyogacha.app.data.remote.AppUpdateChecker
+import com.hoyogacha.app.data.remote.AppUpdateDownloadState
+import com.hoyogacha.app.data.remote.AppUpdateDownloader
+import com.hoyogacha.app.data.remote.AppUpdateInfo
 import com.hoyogacha.app.data.remote.AppUpdateState
 import com.hoyogacha.app.data.remote.CheckInRemoteClient
 import com.hoyogacha.app.data.remote.DailyNoteGeetestPrompt
@@ -156,6 +159,7 @@ data class MainUiState(
     val redeemCodeState: RedeemCodeFeedState = RedeemCodeFeedState(),
     val pendingGeetestChallenge: GeetestChallengeRequest? = null,
     val appUpdateState: AppUpdateState = AppUpdateState.Idle,
+    val appUpdateDownloadState: AppUpdateDownloadState = AppUpdateDownloadState.Idle,
     val showUpdateDialog: Boolean = false
 )
 
@@ -177,7 +181,8 @@ class MainViewModel(
     checkInRemoteClientProvider: () -> CheckInRemoteClient,
     redeemCodeCacheStoreProvider: () -> RedeemCodeCacheStore,
     redeemCodeRemoteClientProvider: () -> RedeemCodeRemoteClient,
-    appUpdateCheckerProvider: () -> AppUpdateChecker
+    appUpdateCheckerProvider: () -> AppUpdateChecker,
+    appUpdateDownloaderProvider: () -> AppUpdateDownloader
 ) : ViewModel() {
 
     private val passportRemoteClient: PassportRemoteClient by lazy(passportRemoteClientProvider)
@@ -189,6 +194,7 @@ class MainViewModel(
     private val redeemCodeCacheStore: RedeemCodeCacheStore by lazy(redeemCodeCacheStoreProvider)
     private val redeemCodeRemoteClient: RedeemCodeRemoteClient by lazy(redeemCodeRemoteClientProvider)
     private val appUpdateChecker: AppUpdateChecker by lazy(appUpdateCheckerProvider)
+    private val appUpdateDownloader: AppUpdateDownloader by lazy(appUpdateDownloaderProvider)
 
     private data class CheckInTarget(
         val session: SavedPassportSession,
@@ -223,7 +229,9 @@ class MainViewModel(
     private val redeemCodeStateFlow = MutableStateFlow(RedeemCodeFeedState())
     private val pendingGeetestChallengeFlow = MutableStateFlow<GeetestChallengeRequest?>(null)
     private val appUpdateStateFlow = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    private val appUpdateDownloadStateFlow = MutableStateFlow<AppUpdateDownloadState>(AppUpdateDownloadState.Idle)
     private val showUpdateDialogFlow = MutableStateFlow(false)
+    private var appUpdateDownloadJob: Job? = null
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
@@ -634,6 +642,7 @@ class MainViewModel(
         iconRepository.catalog,
         iconRepository.isRefreshing,
         appUpdateStateFlow,
+        appUpdateDownloadStateFlow,
         showUpdateDialogFlow
     ) { values ->
         val (urlInput, previewResult) = values[0] as Pair<String, Result<ParsedGachaUrl>?>
@@ -645,7 +654,8 @@ class MainViewModel(
         val iconCatalog = values[6] as IconCatalogSnapshot
         val refreshingIcons = values[7] as Boolean
         val appUpdateState = values[8] as AppUpdateState
-        val showUpdateDialog = values[9] as Boolean
+        val appUpdateDownloadState = values[9] as AppUpdateDownloadState
+        val showUpdateDialog = values[10] as Boolean
         SyncMetaBundle(
             urlInput = urlInput,
             parsedPreview = previewResult?.getOrNull(),
@@ -658,6 +668,7 @@ class MainViewModel(
             iconCatalog = iconCatalog,
             isRefreshingIcons = refreshingIcons,
             appUpdateState = appUpdateState,
+            appUpdateDownloadState = appUpdateDownloadState,
             showUpdateDialog = showUpdateDialog
         )
     }
@@ -703,6 +714,7 @@ class MainViewModel(
             redeemCodeState = passportMeta.redeemCodeState,
             pendingGeetestChallenge = passportMeta.pendingGeetestChallenge,
             appUpdateState = meta.appUpdateState,
+            appUpdateDownloadState = meta.appUpdateDownloadState,
             showUpdateDialog = meta.showUpdateDialog
         )
     }.stateIn(
@@ -1609,6 +1621,9 @@ class MainViewModel(
 
     fun checkForFormalUpdate(forceRefresh: Boolean = false) {
         if (appUpdateStateFlow.value is AppUpdateState.Checking) return
+        if (forceRefresh) {
+            resetAppUpdateDownloadState()
+        }
         appUpdateStateFlow.value = AppUpdateState.Checking
         viewModelScope.launch(Dispatchers.IO) {
             when (
@@ -1619,11 +1634,22 @@ class MainViewModel(
                 )
             ) {
                 is AppUpdateState.UpdateAvailable -> {
+                    val currentDownloadTag = when (val dl = appUpdateDownloadStateFlow.value) {
+                        is AppUpdateDownloadState.Downloading -> dl.tagName
+                        is AppUpdateDownloadState.Verifying -> dl.tagName
+                        is AppUpdateDownloadState.ReadyToInstall -> dl.tagName
+                        is AppUpdateDownloadState.Failed -> dl.tagName
+                        AppUpdateDownloadState.Idle -> null
+                    }
+                    if (currentDownloadTag != null && currentDownloadTag != result.info.tagName) {
+                        resetAppUpdateDownloadState()
+                    }
                     appUpdateStateFlow.value = result
                     showUpdateDialogFlow.value = true
                 }
 
                 is AppUpdateState.UpToDate -> {
+                    resetAppUpdateDownloadState()
                     appUpdateStateFlow.value = result
                     _events.tryEmit(UiEvent.ShowMessage("当前已是最新正式版 (v${BuildConfig.VERSION_NAME})"))
                 }
@@ -1638,6 +1664,49 @@ class MainViewModel(
                 }
             }
         }
+    }
+
+    fun startAppUpdateDownload(info: AppUpdateInfo) {
+        val currentState = appUpdateDownloadStateFlow.value
+        val activeSameTag = appUpdateDownloadJob?.isActive == true && (
+            (currentState is AppUpdateDownloadState.Downloading && currentState.tagName == info.tagName) ||
+                (currentState is AppUpdateDownloadState.Verifying && currentState.tagName == info.tagName)
+            )
+        if (activeSameTag) return
+
+        appUpdateDownloadJob?.cancel()
+        appUpdateDownloadJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val finalState = appUpdateDownloader.downloadApk(info) { state ->
+                    appUpdateDownloadStateFlow.value = state
+                }
+                appUpdateDownloadStateFlow.value = finalState
+                if (finalState is AppUpdateDownloadState.Failed) {
+                    _events.tryEmit(UiEvent.ShowMessage(finalState.message))
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                val failed = AppUpdateDownloadState.Failed(
+                    tagName = info.tagName,
+                    message = "下载更新失败，请重试或改用浏览器下载"
+                )
+                appUpdateDownloadStateFlow.value = failed
+                _events.tryEmit(UiEvent.ShowMessage(failed.message))
+            }
+        }
+    }
+
+    fun cancelAppUpdateDownload() {
+        appUpdateDownloadJob?.cancel()
+        appUpdateDownloadJob = null
+        appUpdateDownloadStateFlow.value = AppUpdateDownloadState.Idle
+    }
+
+    fun resetAppUpdateDownloadState() {
+        appUpdateDownloadJob?.cancel()
+        appUpdateDownloadJob = null
+        appUpdateDownloadStateFlow.value = AppUpdateDownloadState.Idle
     }
 
     fun openUpdateDialog() {
@@ -2545,6 +2614,7 @@ class MainViewModel(
         val iconCatalog: IconCatalogSnapshot,
         val isRefreshingIcons: Boolean,
         val appUpdateState: AppUpdateState,
+        val appUpdateDownloadState: AppUpdateDownloadState,
         val showUpdateDialog: Boolean
     )
 
@@ -2573,7 +2643,8 @@ class MainViewModel(
         private val checkInRemoteClientProvider: () -> CheckInRemoteClient,
         private val redeemCodeCacheStoreProvider: () -> RedeemCodeCacheStore,
         private val redeemCodeRemoteClientProvider: () -> RedeemCodeRemoteClient,
-        private val appUpdateCheckerProvider: () -> AppUpdateChecker
+        private val appUpdateCheckerProvider: () -> AppUpdateChecker,
+        private val appUpdateDownloaderProvider: () -> AppUpdateDownloader
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -2590,7 +2661,8 @@ class MainViewModel(
                 checkInRemoteClientProvider = checkInRemoteClientProvider,
                 redeemCodeCacheStoreProvider = redeemCodeCacheStoreProvider,
                 redeemCodeRemoteClientProvider = redeemCodeRemoteClientProvider,
-                appUpdateCheckerProvider = appUpdateCheckerProvider
+                appUpdateCheckerProvider = appUpdateCheckerProvider,
+                appUpdateDownloaderProvider = appUpdateDownloaderProvider
             ) as T
         }
     }

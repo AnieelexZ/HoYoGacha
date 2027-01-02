@@ -121,7 +121,64 @@ def compute_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build_manifest(release: dict[str, Any]) -> dict[str, Any]:
+def build_apk_mirror_urls(apk_name: str) -> list[str]:
+    safe_name = Path(apk_name).name.strip()
+    if not safe_name or safe_name in (".", ".."):
+        return []
+    owner, _, repo = REPO_SLUG.partition("/")
+    urls = [
+        f"https://fastly.jsdelivr.net/gh/{REPO_SLUG}@{GH_PAGES_BRANCH}/apk/{safe_name}",
+        f"https://cdn.jsdelivr.net/gh/{REPO_SLUG}@{GH_PAGES_BRANCH}/apk/{safe_name}",
+    ]
+    if owner and repo:
+        urls.append(f"https://{owner.lower()}.github.io/{repo}/apk/{safe_name}")
+    return urls
+
+
+def resolve_release_apk(tag_name: str, apk_name: str, download_dir: Path) -> Path | None:
+    local_apk_env = os.environ.get("APK_PATH", "").strip()
+    if local_apk_env:
+        local_apk = Path(local_apk_env)
+        if local_apk.is_file():
+            print(f"Using local APK from APK_PATH: {local_apk}")
+            return local_apk
+        print(f"::warning::APK_PATH '{local_apk_env}' does not exist; falling back to gh release download.")
+
+    safe_name = Path(apk_name).name.strip()
+    if not safe_name or safe_name in (".", ".."):
+        return None
+
+    download_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "gh",
+        "release",
+        "download",
+        tag_name,
+        "--repo",
+        REPO_SLUG,
+        "--pattern",
+        safe_name,
+        "--dir",
+        str(download_dir),
+    ]
+    try:
+        run(cmd)
+    except subprocess.CalledProcessError as exc:
+        print(f"::warning::Failed to download release APK '{safe_name}' via gh: {exc}")
+        return None
+
+    downloaded = download_dir / safe_name
+    if downloaded.is_file():
+        print(f"Downloaded release APK via gh: {downloaded}")
+        return downloaded
+    return None
+
+
+def build_manifest(
+    release: dict[str, Any],
+    apk_file: Path | None = None,
+    include_mirror_urls: bool = False,
+) -> dict[str, Any]:
     tag_name = str(release.get("tag_name") or "").strip()
     if not tag_name:
         raise ValueError("Release tag_name is empty")
@@ -150,7 +207,7 @@ def build_manifest(release: dict[str, Any]) -> dict[str, Any]:
     assets = release.get("assets") or []
     apk_asset = select_apk_asset([a for a in assets if isinstance(a, dict)])
 
-    apk_name = str((apk_asset or {}).get("name") or "").strip()
+    apk_name = Path(str((apk_asset or {}).get("name") or "").strip()).name
     apk_size = int((apk_asset or {}).get("size") or 0)
     apk_download_url = str((apk_asset or {}).get("browser_download_url") or "").strip()
     if not apk_download_url.startswith(f"{REPO_URL}/"):
@@ -159,16 +216,25 @@ def build_manifest(release: dict[str, Any]) -> dict[str, Any]:
     raw_digest = str((apk_asset or {}).get("digest") or "").strip()
     apk_sha256 = re.sub(r"^sha256:", "", raw_digest, flags=re.IGNORECASE).strip()
 
-    local_apk_env = os.environ.get("APK_PATH", "").strip()
-    if local_apk_env:
-        local_apk = Path(local_apk_env)
-        if local_apk.is_file():
-            if not apk_name:
-                apk_name = local_apk.name
-            if apk_size <= 0:
-                apk_size = local_apk.stat().st_size
-            if not apk_sha256:
-                apk_sha256 = compute_sha256(local_apk)
+    resolved_apk = apk_file
+    if resolved_apk is None:
+        local_apk_env = os.environ.get("APK_PATH", "").strip()
+        if local_apk_env and Path(local_apk_env).is_file():
+            resolved_apk = Path(local_apk_env)
+
+    if resolved_apk is not None and resolved_apk.is_file():
+        if not apk_name:
+            apk_name = resolved_apk.name
+        if apk_size <= 0:
+            apk_size = resolved_apk.stat().st_size
+        if not apk_sha256:
+            apk_sha256 = compute_sha256(resolved_apk)
+
+    apk_mirror_urls = (
+        build_apk_mirror_urls(apk_name)
+        if include_mirror_urls and resolved_apk is not None and resolved_apk.is_file() and apk_name
+        else []
+    )
 
     return {
         "schemaVersion": 1,
@@ -182,6 +248,7 @@ def build_manifest(release: dict[str, Any]) -> dict[str, Any]:
         "apkName": apk_name,
         "apkSizeBytes": apk_size,
         "apkDownloadUrl": apk_download_url,
+        "apkMirrorUrls": apk_mirror_urls,
         "apkSha256": apk_sha256,
     }
 
@@ -208,7 +275,12 @@ def create_askpass_script(tmp_dir: Path, username: str, token_env_name: str) -> 
     return script
 
 
-def push_to_gh_pages(manifest_json: str, tag_name: str) -> None:
+def push_to_gh_pages(
+    manifest_json: str,
+    tag_name: str,
+    apk_file: Path | None = None,
+    apk_name: str = "",
+) -> None:
     gh_token = os.environ.get("GH_TOKEN", "").strip()
     if not gh_token:
         raise RuntimeError("GH_TOKEN is required to push gh-pages branch")
@@ -224,6 +296,13 @@ def push_to_gh_pages(manifest_json: str, tag_name: str) -> None:
             f"Auto-generated formal release metadata for [{REPO_SLUG}]({REPO_URL}).\n",
             encoding="utf-8",
         )
+        safe_apk_name = Path(apk_name).name.strip()
+        if apk_file is not None and apk_file.is_file() and safe_apk_name and safe_apk_name not in (".", ".."):
+            apk_dir = repo_dir / "apk"
+            apk_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(apk_file, apk_dir / safe_apk_name)
+            print(f"Staged release APK at apk/{safe_apk_name} ({apk_file.stat().st_size} bytes)")
+
         init_commit_repo(repo_dir, GH_PAGES_BRANCH, f"chore(update-meta): publish {tag_name}")
 
         askpass = create_askpass_script(tmp_path, "x-access-token", "GH_TOKEN")
@@ -235,15 +314,21 @@ def push_to_gh_pages(manifest_json: str, tag_name: str) -> None:
         print(f"Published latest.json ({tag_name}) to {REPO_SLUG}@{GH_PAGES_BRANCH}")
 
 
-def purge_jsdelivr_cache() -> None:
-    purge_url = f"https://purge.jsdelivr.net/gh/{REPO_SLUG}@{GH_PAGES_BRANCH}/latest.json"
-    req = urllib.request.Request(purge_url, headers={"User-Agent": "HoYoWish-ReleaseBot/1.0"})
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            body = resp.read().decode("utf-8", errors="ignore").strip()
-            print(f"jsDelivr purge response ({resp.status}): {body[:300]}")
-    except Exception as exc:
-        print(f"::warning::jsDelivr cache purge failed (non-fatal): {exc}")
+def purge_jsdelivr_cache(apk_name: str = "") -> None:
+    paths = ["latest.json"]
+    safe_apk_name = Path(apk_name).name.strip()
+    if safe_apk_name and safe_apk_name not in (".", ".."):
+        paths.append(f"apk/{safe_apk_name}")
+
+    for rel_path in paths:
+        purge_url = f"https://purge.jsdelivr.net/gh/{REPO_SLUG}@{GH_PAGES_BRANCH}/{rel_path}"
+        req = urllib.request.Request(purge_url, headers={"User-Agent": "HoYoWish-ReleaseBot/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                body = resp.read().decode("utf-8", errors="ignore").strip()
+                print(f"jsDelivr purge response for {rel_path} ({resp.status}): {body[:300]}")
+        except Exception as exc:
+            print(f"::warning::jsDelivr cache purge failed for {rel_path} (non-fatal): {exc}")
 
 
 def push_to_gitee_mirror(manifest_json: str, tag_name: str) -> None:
@@ -293,14 +378,31 @@ def main() -> int:
         print(f"Skipping formal update metadata publish for draft/prerelease '{release.get('tag_name')}'.")
         return 0
 
-    manifest = build_manifest(release)
-    manifest_json = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
-    print("Generated latest.json:")
-    print(manifest_json)
+    tag_name = str(release.get("tag_name") or "").strip()
+    assets = release.get("assets") or []
+    apk_asset = select_apk_asset([a for a in assets if isinstance(a, dict)])
+    asset_apk_name = Path(str((apk_asset or {}).get("name") or "").strip()).name
 
-    push_to_gh_pages(manifest_json, manifest["tagName"])
-    purge_jsdelivr_cache()
-    push_to_gitee_mirror(manifest_json, manifest["tagName"])
+    with tempfile.TemporaryDirectory(prefix="release-apk-") as apk_tmp:
+        apk_file = resolve_release_apk(tag_name, asset_apk_name, Path(apk_tmp))
+        has_apk = apk_file is not None and apk_file.is_file()
+        manifest = build_manifest(
+            release,
+            apk_file=apk_file if has_apk else None,
+            include_mirror_urls=has_apk,
+        )
+        manifest_json = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+        print("Generated latest.json:")
+        print(manifest_json)
+
+        push_to_gh_pages(
+            manifest_json,
+            manifest["tagName"],
+            apk_file=apk_file if has_apk else None,
+            apk_name=manifest["apkName"],
+        )
+        purge_jsdelivr_cache(manifest["apkName"] if has_apk else "")
+        push_to_gitee_mirror(manifest_json, manifest["tagName"])
     return 0
 
 

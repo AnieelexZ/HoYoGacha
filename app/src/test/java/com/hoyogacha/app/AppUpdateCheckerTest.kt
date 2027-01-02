@@ -330,4 +330,82 @@ class AppUpdateCheckerTest {
         assertTrue(result is AppUpdateState.UpdateAvailable)
         assertEquals("v2.2.0", (result as AppUpdateState.UpdateAvailable).info.tagName)
     }
+
+    @Test
+    fun parseStaticManifest_parsesAndSanitizesApkMirrorUrls() {
+        val manifestJson = """
+            {
+              "schemaVersion": 1,
+              "tagName": "v2.4.0",
+              "versionCode": 240,
+              "releaseUrl": "https://github.com/AnieelexZ/HoYoGacha/releases/tag/v2.4.0",
+              "apkName": "app-release-v2.4.0.apk",
+              "apkSizeBytes": 2300000,
+              "apkDownloadUrl": "https://github.com/AnieelexZ/HoYoGacha/releases/download/v2.4.0/app-release-v2.4.0.apk",
+              "apkMirrorUrls": [
+                "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.0.apk",
+                "https://cdn.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.0.apk",
+                "https://anieelexz.github.io/HoYoGacha/apk/app-release-v2.4.0.apk",
+                "https://evil.example/gh/AnieelexZ/HoYoGacha@gh-pages/apk/fake.apk",
+                "http://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/http-downgrade.apk",
+                "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/../latest.json",
+                "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.0.apk"
+              ],
+              "apkSha256": "0123456789abcdef"
+            }
+        """.trimIndent()
+
+        val result = AppUpdateChecker.parseUpdatePayload(manifestJson, "2.4.0-rc2", 233)
+        assertTrue(result is AppUpdateState.UpdateAvailable)
+        val info = (result as AppUpdateState.UpdateAvailable).info
+        assertEquals(
+            listOf(
+                "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.0.apk",
+                "https://cdn.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.0.apk",
+                "https://anieelexz.github.io/HoYoGacha/apk/app-release-v2.4.0.apk"
+            ),
+            info.apkMirrorUrls
+        )
+        assertEquals(
+            listOf(
+                "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.0.apk",
+                "https://cdn.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.0.apk",
+                "https://anieelexz.github.io/HoYoGacha/apk/app-release-v2.4.0.apk",
+                "https://github.com/AnieelexZ/HoYoGacha/releases/download/v2.4.0/app-release-v2.4.0.apk"
+            ),
+            info.preferredDownloadUrls
+        )
+    }
+
+    @Test
+    fun sanitizeDownloadUrl_enforcesStrictWhitelistAndBlocksTraversal() {
+        val allowed = listOf(
+            "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.0.apk",
+            "https://cdn.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.0.apk",
+            "https://anieelexz.github.io/HoYoGacha/apk/app-release-v2.4.0.apk",
+            "https://github.com/AnieelexZ/HoYoGacha/releases/download/v2.4.0/app-release-v2.4.0.apk"
+        )
+        for (url in allowed) {
+            assertEquals(url, AppUpdateChecker.sanitizeDownloadUrl(url))
+        }
+
+        val blocked = listOf(
+            "",
+            "http://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app.apk",
+            "https://user:pass@fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app.apk",
+            "https://fastly.jsdelivr.net/gh/OtherUser/HoYoGacha@gh-pages/apk/app.apk",
+            "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@main/apk/app.apk",
+            "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/",
+            "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/..%2fsecret.apk",
+            "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/sub%5capp.apk",
+            "https://cdn.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/../app.apk",
+            "https://anieelexz.github.io/OtherRepo/apk/app.apk",
+            "https://github.com/AnieelexZ/OtherRepo/releases/download/v2.4.0/app.apk",
+            "https://evil.example/app-release-v2.4.0.apk",
+            "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app.apk\nX-Inject: 1"
+        )
+        for (url in blocked) {
+            assertEquals("Expected null for: $url", null, AppUpdateChecker.sanitizeDownloadUrl(url))
+        }
+    }
 }
