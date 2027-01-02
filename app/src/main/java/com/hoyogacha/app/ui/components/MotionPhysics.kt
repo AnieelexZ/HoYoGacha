@@ -65,6 +65,8 @@ object AppMotionSpecs {
     val PressDown = FolmeSpring(damping = 0.99f, response = 0.15f)
     val PressUp = FolmeSpring(damping = 0.99f, response = 0.30f)
     val PageSlide = FolmeSpring(damping = 0.95f, response = 0.36f)
+    val TabLeadingSpring = FolmeSpring(damping = 0.76f, response = 0.24f)
+    val TabTrailingSpring = FolmeSpring(damping = 0.82f, response = 0.36f)
     val ContentSpring: SpringSpec<Float> =
         FolmeSpring(damping = 0.92f, response = 0.35f).toSpringSpec()
     val ExpandSizeSpring: SpringSpec<IntSize> =

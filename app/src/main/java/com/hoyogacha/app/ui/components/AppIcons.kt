@@ -552,24 +552,6 @@ object AppIcons {
         }
     }
 
-    val ExpandLess: ImageVector by lazy {
-        buildIcon(name = "Rounded.ExpandLess") {
-            iconPath {
-                moveTo(11.29f, 8.71f)
-                lineTo(6.7f, 13.3f)
-                curveToRelative(-0.39f, 0.39f, -0.39f, 1.02f, 0f, 1.41f)
-                curveToRelative(0.39f, 0.39f, 1.02f, 0.39f, 1.41f, 0f)
-                lineTo(12.0f, 10.83f)
-                lineToRelative(3.88f, 3.88f)
-                curveToRelative(0.39f, 0.39f, 1.02f, 0.39f, 1.41f, 0f)
-                curveToRelative(0.39f, -0.39f, 0.39f, -1.02f, 0f, -1.41f)
-                lineTo(12.7f, 8.71f)
-                curveToRelative(-0.38f, -0.39f, -1.02f, -0.39f, -1.41f, 0f)
-                close()
-            }
-        }
-    }
-
     val ExpandMore: ImageVector by lazy {
         buildIcon(name = "Rounded.ExpandMore") {
             iconPath {

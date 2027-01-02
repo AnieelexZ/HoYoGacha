@@ -1,7 +1,6 @@
 package com.hoyogacha.app.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -42,12 +41,6 @@ fun ItemAvatar(
     isCapturingRadiance: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val borderColor = when {
-        isHighRank && isCapturingRadiance -> GachaColors.CapturingRadianceViolet
-        isHighRank -> GachaColors.HighRankGold
-        isMidRank -> GachaColors.MidRankPurple
-        else -> GachaColors.LowRankBlue
-    }
     val backgroundBrush = when {
         isHighRank && isCapturingRadiance -> GachaColors.CapturingRadianceBrush
         isHighRank -> HighRankBrush
@@ -75,8 +68,7 @@ fun ItemAvatar(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(backgroundBrush)
-            .border(width = 1.2.dp, color = borderColor.copy(alpha = 0.75f), shape = shape),
+            .background(backgroundBrush),
         contentAlignment = Alignment.Center
     ) {
         if (imageRequest == null || !loadSucceeded) {

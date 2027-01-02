@@ -2,6 +2,21 @@
 
 本项目所有重要变更均记录于此文件。
 
+## [v2.4.1-rc2] - 2027-01-02
+
+`versionCode = 236` · 预发布测试版（最低支持 Android 8.0 / API 26）
+
+### 视觉细节与物理动效打磨
+- **头像视觉去描边**：移除 `ItemAvatar` 外围 `1.2.dp` 描边与 `borderColor` 定义，保留圆角裁切与稀有度/捕获明光专属渐变底色（`GachaColors.CapturingRadianceBrush`），全局头像视觉更通透干净。
+- **原神「捕获明光」多处视觉统一与防截断**：
+  - `OverviewScreen.kt` 的 `BannerAnalysisCard` 将「明光 ×N」改为完整文案「捕获明光 ×N」，并将「下个大保底」与「捕获明光 ×N」徽章移至标题行下方独立横向徽章栏，防止窄屏下挤压卡池名与右侧「共 N 抽 / 明细」；
+  - `Charts.kt` 的 `HighRankHorizontalStrip` 移除捕获明光右上角「明光」文字角标（保留头像专属渐变底色及「歪」「保」角标）；
+  - `PityHistoryBarChart` 为捕获明光出金使用 `GachaColors.CapturingRadianceBrush` 渐变柱体、`ratio <= 0.22f` 外部抽数使用 `GachaColors.CapturingRadianceViolet`，右侧补齐「捕获明光」徽章并按同卡池统一 `58.dp` 最小列宽对齐两段柱状图右边界。
+- **高频 Tab 双边果冻弹簧指示器（`JellyTabRow`）**：在 `MotionPhysics.kt` 的 `AppMotionSpecs` 新增 `TabLeadingSpring`（`0.76f / 0.24f`）与 `TabTrailingSpring`（`0.82f / 0.36f`），新建 `JellyTabRow.kt` 通过 `drawBehind` 零重组绘制双边弹性药丸指示器（带 `coerceIn` 防过冲保护、`Role.Tab` 语义、文字颜色过渡与 `reduceMotion` 退化 `snap()`），替换 `OverviewScreen.kt` 顶部游戏切换与子页切换两处高频 Tab。
+- **折叠卡片箭头 180° 弹簧旋转统一**：将 `OverviewScreen.kt` 柱状图展开按钮与 `ProfileScreen.kt` 每日签到折叠卡片箭头统一改为固定 `AppIcons.ExpandMore` + `animateFloatAsState`（`0f <-> 180f`，`ContentSpring` / `snap()`）驱动 `graphicsLayer { rotationZ = ... }`，并移除 `AppIcons.kt` 中已无引用的 `ExpandLess`。
+
+---
+
 ## [v2.4.1-rc1] - 2027-01-02
 
 `versionCode = 235` · 预发布测试版（最低支持 Android 8.0 / API 26）

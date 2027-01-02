@@ -3,6 +3,8 @@ package com.hoyogacha.app.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -72,6 +74,7 @@ import com.hoyogacha.app.ui.components.AppMotionSpecs
 import com.hoyogacha.app.ui.components.HighRankHorizontalStrip
 import com.hoyogacha.app.ui.components.HyperPillChip
 import com.hoyogacha.app.ui.components.ItemAvatar
+import com.hoyogacha.app.ui.components.JellyTabRow
 import com.hoyogacha.app.ui.components.MiniBadge
 import com.hoyogacha.app.ui.components.PityHistoryBarChart
 import com.hoyogacha.app.ui.components.PityProgressBar
@@ -101,8 +104,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRow
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -397,12 +398,12 @@ fun OverviewScreen(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    TabRowWithContour(
+                    JellyTabRow(
                         tabs = gameLabels,
                         selectedTabIndex = visualSelectedGameIndex,
                         onTabSelected = { idx ->
-                            if (idx == visualSelectedGameIndex) return@TabRowWithContour
-                            val targetGame = GameType.entries.getOrNull(idx) ?: return@TabRowWithContour
+                            if (idx == visualSelectedGameIndex) return@JellyTabRow
+                            val targetGame = GameType.entries.getOrNull(idx) ?: return@JellyTabRow
                             haptics.tick()
                             val dir = if (idx > visualSelectedGameIndex) 1f else -1f
                             visualSelectedGameIndex = idx
@@ -418,6 +419,7 @@ fun OverviewScreen(
                                 applyState = { onSelectGame(targetGame) }
                             )
                         },
+                        withContour = true,
                         modifier = Modifier.width(264.dp)
                     )
                 }
@@ -454,11 +456,11 @@ fun OverviewScreen(
                 // Item 2: [统计分析 | 抽卡明细] — slides ONLY on game switch, STILL on sub-tab switch
                 item(key = "overview_sub_tabs", contentType = "overview_sub_tabs") {
                     Box(modifier = belowGameBarModifier) {
-                        TabRow(
+                        JellyTabRow(
                             tabs = subTabs,
                             selectedTabIndex = visualSubTabIndex,
                             onTabSelected = { target ->
-                                if (target == visualSubTabIndex) return@TabRow
+                                if (target == visualSubTabIndex) return@JellyTabRow
                                 haptics.tick()
                                 val dir = if (target > visualSubTabIndex) 1f else -1f
                                 visualSubTabIndex = target
@@ -473,7 +475,9 @@ fun OverviewScreen(
                                     captureOutgoing = clipTop != null,
                                     applyState = { subTabByGame[game] = target }
                                 )
-                            }
+                            },
+                            withContour = false,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -1143,32 +1147,22 @@ private fun BannerAnalysisCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(16.dp)
     ) {
+        val showGuaranteedBadge = banner.tracksFiftyFifty && banner.nextIsGuaranteed
+        val showCapturingRadianceBadge = game == GameType.GENSHIN && banner.capturingRadianceCount > 0
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Text(
+                text = banner.bannerName,
+                style = MiuixTheme.textStyles.title4,
+                fontWeight = FontWeight.Bold,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = banner.bannerName,
-                    style = MiuixTheme.textStyles.title4,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (banner.tracksFiftyFifty && banner.nextIsGuaranteed) {
-                    MiniBadge("下个大保底", GachaColors.GuaranteedTeal)
-                }
-                if (game == GameType.GENSHIN && banner.capturingRadianceCount > 0) {
-                    MiniBadge("明光 ×${banner.capturingRadianceCount}", GachaColors.CapturingRadianceViolet)
-                }
-            }
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1177,7 +1171,9 @@ private fun BannerAnalysisCard(
                     text = "共 ${banner.totalPulls} 抽",
                     style = MiuixTheme.textStyles.body2.tabularNumbers(),
                     color = MiuixTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 if (banner.totalPulls > 0) {
                     val inspectInteraction = remember { MutableInteractionSource() }
@@ -1186,6 +1182,8 @@ private fun BannerAnalysisCard(
                         style = MiuixTheme.textStyles.footnote1,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
                             .folmePress(inspectInteraction, PressStyle.Card)
                             .clip(RoundedCornerShape(8.dp))
@@ -1196,6 +1194,21 @@ private fun BannerAnalysisCard(
                             }
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
+                }
+            }
+        }
+        if (showGuaranteedBadge || showCapturingRadianceBadge) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showGuaranteedBadge) {
+                    MiniBadge("下个大保底", GachaColors.GuaranteedTeal)
+                }
+                if (showCapturingRadianceBadge) {
+                    MiniBadge("捕获明光 ×${banner.capturingRadianceCount}", GachaColors.CapturingRadianceViolet)
                 }
             }
         }
@@ -1291,6 +1304,11 @@ private fun BannerAnalysisCard(
                     modifier = Modifier.weight(1f)
                 )
                 val chartToggleInteraction = remember { MutableInteractionSource() }
+                val chartArrowRotation by animateFloatAsState(
+                    targetValue = if (expandedChart) 180f else 0f,
+                    animationSpec = if (reduceMotion) snap() else AppMotionSpecs.ContentSpring,
+                    label = "banner_chart_arrow_rotation"
+                )
                 Row(
                     modifier = Modifier
                         .folmePress(chartToggleInteraction, PressStyle.Card)
@@ -1312,10 +1330,12 @@ private fun BannerAnalysisCard(
                         color = MiuixTheme.colorScheme.primary
                     )
                     Icon(
-                        imageVector = if (expandedChart) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                        imageVector = AppIcons.ExpandMore,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier
+                            .size(18.dp)
+                            .graphicsLayer { rotationZ = chartArrowRotation }
                     )
                 }
             }
@@ -1348,6 +1368,9 @@ private fun BannerAnalysisCard(
             ) {
                 val initialPulls = remember(newestFirstPulls) { newestFirstPulls.take(10) }
                 val extraPulls = remember(newestFirstPulls) { newestFirstPulls.drop(10) }
+                val hasAnyCapturingRadiance = remember(newestFirstPulls) {
+                    newestFirstPulls.any { it.isCapturingRadiance }
+                }
                 Column(
                     modifier = Modifier.padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1357,7 +1380,8 @@ private fun BannerAnalysisCard(
                         PityHistoryBarChart(
                             pulls = initialPulls,
                             maxPity = banner.maxPity,
-                            softPity = banner.softPity
+                            softPity = banner.softPity,
+                            reserveWideBadgeColumn = hasAnyCapturingRadiance
                         )
                         AnimatedVisibility(
                             visible = showAllChart && extraPulls.isNotEmpty(),
@@ -1368,6 +1392,7 @@ private fun BannerAnalysisCard(
                                 pulls = extraPulls,
                                 maxPity = banner.maxPity,
                                 softPity = banner.softPity,
+                                reserveWideBadgeColumn = hasAnyCapturingRadiance,
                                 modifier = Modifier.padding(top = 9.dp)
                             )
                         }

@@ -424,22 +424,6 @@ fun HighRankHorizontalStrip(
                             }
                         }
 
-                        pull.isCapturingRadiance -> {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(GachaColors.CapturingRadianceViolet)
-                                    .padding(horizontal = 3.dp, vertical = 0.5.dp)
-                            ) {
-                                Text(
-                                    text = "明光",
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-
                         pull.isGuaranteed -> {
                             Box(
                                 modifier = Modifier
@@ -492,7 +476,8 @@ fun PityHistoryBarChart(
     pulls: List<HighRankPull>,
     maxPity: Int,
     softPity: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    reserveWideBadgeColumn: Boolean = pulls.any { it.isCapturingRadiance }
 ) {
     val reduceMotion = rememberAnimatorDurationScale() <= 0f
     val reveal = remember { Animatable(if (reduceMotion) 1f else 0f) }
@@ -508,6 +493,7 @@ fun PityHistoryBarChart(
     }
 
     val safeMax = maxPity.coerceAtLeast(1)
+    val badgeColumnMinWidth = if (reserveWideBadgeColumn) 58.dp else 46.dp
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(9.dp)
@@ -518,6 +504,11 @@ fun PityHistoryBarChart(
                 pull.pityUsed <= (softPity * 0.55f).toInt() -> GachaColors.LuckyGreen
                 pull.pityUsed < softPity -> GachaColors.NormalAmber
                 else -> GachaColors.UnluckyCoral
+            }
+            val externalCountColor = if (pull.isCapturingRadiance) {
+                GachaColors.CapturingRadianceViolet
+            } else {
+                barColor
             }
             // Subtle capped stagger across the first 8 rows without dragging out large lists
             val staggerStart = index.coerceAtMost(8) * 0.03f
@@ -563,11 +554,19 @@ fun PityHistoryBarChart(
                                 val barWidth = size.width * progress
                                 if (barWidth > 0f) {
                                     val radius = size.height / 2f
-                                    drawRoundRect(
-                                        color = barColor,
-                                        size = Size(barWidth, size.height),
-                                        cornerRadius = CornerRadius(radius, radius)
-                                    )
+                                    if (pull.isCapturingRadiance) {
+                                        drawRoundRect(
+                                            brush = GachaColors.CapturingRadianceBrush,
+                                            size = Size(barWidth, size.height),
+                                            cornerRadius = CornerRadius(radius, radius)
+                                        )
+                                    } else {
+                                        drawRoundRect(
+                                            color = barColor,
+                                            size = Size(barWidth, size.height),
+                                            cornerRadius = CornerRadius(radius, radius)
+                                        )
+                                    }
                                 }
                             },
                         contentAlignment = Alignment.CenterEnd
@@ -590,7 +589,7 @@ fun PityHistoryBarChart(
                             text = "${pull.pityUsed}",
                             style = TabularNumbersTextStyle,
                             fontSize = 11.sp,
-                            color = barColor,
+                            color = externalCountColor,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
@@ -598,11 +597,12 @@ fun PityHistoryBarChart(
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Box(
-                    modifier = Modifier.widthIn(min = 46.dp),
+                    modifier = Modifier.widthIn(min = badgeColumnMinWidth),
                     contentAlignment = Alignment.CenterEnd
                 ) {
                     when {
                         pull.isOffBanner -> MiniBadge("歪", GachaColors.OffBannerRed)
+                        pull.isCapturingRadiance -> MiniBadge("捕获明光", GachaColors.CapturingRadianceViolet)
                         pull.isGuaranteed -> MiniBadge("大保底", GachaColors.GuaranteedTeal)
                     }
                 }
@@ -624,7 +624,8 @@ fun MiniBadge(text: String, color: Color) {
             fontSize = 11.sp,
             color = color,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
