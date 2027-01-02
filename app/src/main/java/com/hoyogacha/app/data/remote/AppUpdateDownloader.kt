@@ -192,8 +192,8 @@ class AppUpdateDownloader internal constructor(
                     return AttemptResult.Failure("$sourceLabel 返回了登录页面")
                 }
                 val contentType = resp.header("Content-Type")?.lowercase().orEmpty()
-                if (contentType.startsWith("text/html")) {
-                    return AttemptResult.Failure("$sourceLabel 返回了网页而非安装包")
+                if (contentType.startsWith("text/") || contentType.startsWith("application/json")) {
+                    return AttemptResult.Failure("$sourceLabel 返回了非安装包内容")
                 }
 
                 val body = resp.body ?: return AttemptResult.Failure("$sourceLabel 响应体为空")

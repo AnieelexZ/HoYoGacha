@@ -1,5 +1,6 @@
 # Preserve readable stack traces and generic/annotation metadata for R8
 -keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
 # Keep Kotlinx Serialization models & generated serializers

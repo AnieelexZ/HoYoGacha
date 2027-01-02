@@ -232,6 +232,8 @@ class MainViewModel(
     private val appUpdateDownloadStateFlow = MutableStateFlow<AppUpdateDownloadState>(AppUpdateDownloadState.Idle)
     private val showUpdateDialogFlow = MutableStateFlow(false)
     private var appUpdateDownloadJob: Job? = null
+    private var autoUpdateCheckJob: Job? = null
+    private val autoUpdateCheckedInProcess = AtomicBoolean(false)
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
@@ -1616,16 +1618,97 @@ class MainViewModel(
     }
 
     // =========================================================================
-    // 正式版更新检查（仅手动触发）
+    // 正式版更新检查（手动触发 + 48 小时静默自动检查）
     // =========================================================================
+
+    private fun isAppUpdateDownloadingOrVerifying(): Boolean {
+        val state = appUpdateDownloadStateFlow.value
+        return appUpdateDownloadJob?.isActive == true ||
+            state is AppUpdateDownloadState.Downloading ||
+            state is AppUpdateDownloadState.Verifying
+    }
+
+    private fun resetStaleDownloadIfDifferentTag(targetTagName: String) {
+        val currentDownloadTag = when (val dl = appUpdateDownloadStateFlow.value) {
+            is AppUpdateDownloadState.Downloading -> dl.tagName
+            is AppUpdateDownloadState.Verifying -> dl.tagName
+            is AppUpdateDownloadState.ReadyToInstall -> dl.tagName
+            is AppUpdateDownloadState.Failed -> dl.tagName
+            AppUpdateDownloadState.Idle -> null
+        }
+        if (currentDownloadTag != null && currentDownloadTag != targetTagName) {
+            resetAppUpdateDownloadState()
+        }
+    }
+
+    fun triggerAutoUpdateCheckIfEligible(initialDelayMillis: Long = 2500L) {
+        if (autoUpdateCheckedInProcess.get()) return
+        if (autoUpdateCheckJob?.isActive == true) return
+        if (appUpdateStateFlow.value is AppUpdateState.Checking) return
+        if (isAppUpdateDownloadingOrVerifying()) return
+
+        autoUpdateCheckJob = viewModelScope.launch(Dispatchers.IO) {
+            if (initialDelayMillis > 0L) {
+                delay(initialDelayMillis)
+            }
+            if (autoUpdateCheckedInProcess.get()) return@launch
+            if (appUpdateStateFlow.value is AppUpdateState.Checking) return@launch
+            if (isAppUpdateDownloadingOrVerifying()) return@launch
+
+            val now = System.currentTimeMillis()
+            val lastCheck = userPreferencesStore.loadLastAutoUpdateCheckMillis()
+            if (!isAutoUpdateCheckDue(lastCheckMillis = lastCheck, nowMillis = now)) {
+                autoUpdateCheckedInProcess.set(true)
+                return@launch
+            }
+            if (!autoUpdateCheckedInProcess.compareAndSet(false, true)) return@launch
+
+            when (
+                val result = appUpdateChecker.checkLatestFormalRelease(
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    forceRefresh = false
+                )
+            ) {
+                is AppUpdateState.UpToDate -> {
+                    userPreferencesStore.saveLastAutoUpdateCheckMillis(now)
+                    if (appUpdateStateFlow.value is AppUpdateState.Idle) {
+                        appUpdateStateFlow.value = result
+                    }
+                }
+
+                is AppUpdateState.UpdateAvailable -> {
+                    userPreferencesStore.saveLastAutoUpdateCheckMillis(now)
+                    resetStaleDownloadIfDifferentTag(result.info.tagName)
+                    appUpdateStateFlow.value = result
+                    val shouldPrompt = shouldAutoPromptUpdate(
+                        tagName = result.info.tagName,
+                        dismissedTag = userPreferencesStore.loadDismissedUpdateTag(),
+                        isSyncing = isSyncingFlow.value,
+                        hasPendingGeetest = pendingGeetestChallengeFlow.value != null
+                    )
+                    if (shouldPrompt) {
+                        showUpdateDialogFlow.value = true
+                    }
+                }
+
+                is AppUpdateState.Error,
+                AppUpdateState.Idle,
+                AppUpdateState.Checking -> Unit
+            }
+        }
+    }
 
     fun checkForFormalUpdate(forceRefresh: Boolean = false) {
         if (appUpdateStateFlow.value is AppUpdateState.Checking) return
+        autoUpdateCheckJob?.cancel()
+        autoUpdateCheckJob = null
         if (forceRefresh) {
             resetAppUpdateDownloadState()
         }
         appUpdateStateFlow.value = AppUpdateState.Checking
         viewModelScope.launch(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
             when (
                 val result = appUpdateChecker.checkLatestFormalRelease(
                     currentVersion = BuildConfig.VERSION_NAME,
@@ -1634,21 +1717,16 @@ class MainViewModel(
                 )
             ) {
                 is AppUpdateState.UpdateAvailable -> {
-                    val currentDownloadTag = when (val dl = appUpdateDownloadStateFlow.value) {
-                        is AppUpdateDownloadState.Downloading -> dl.tagName
-                        is AppUpdateDownloadState.Verifying -> dl.tagName
-                        is AppUpdateDownloadState.ReadyToInstall -> dl.tagName
-                        is AppUpdateDownloadState.Failed -> dl.tagName
-                        AppUpdateDownloadState.Idle -> null
-                    }
-                    if (currentDownloadTag != null && currentDownloadTag != result.info.tagName) {
-                        resetAppUpdateDownloadState()
-                    }
+                    userPreferencesStore.saveLastAutoUpdateCheckMillis(now)
+                    autoUpdateCheckedInProcess.set(true)
+                    resetStaleDownloadIfDifferentTag(result.info.tagName)
                     appUpdateStateFlow.value = result
                     showUpdateDialogFlow.value = true
                 }
 
                 is AppUpdateState.UpToDate -> {
+                    userPreferencesStore.saveLastAutoUpdateCheckMillis(now)
+                    autoUpdateCheckedInProcess.set(true)
                     resetAppUpdateDownloadState()
                     appUpdateStateFlow.value = result
                     _events.tryEmit(UiEvent.ShowMessage("当前已是最新正式版 (v${BuildConfig.VERSION_NAME})"))
@@ -1716,6 +1794,11 @@ class MainViewModel(
     }
 
     fun dismissUpdateDialog() {
+        showUpdateDialogFlow.value = false
+    }
+
+    fun dismissUpdateForVersion(tagName: String) {
+        userPreferencesStore.saveDismissedUpdateTag(tagName)
         showUpdateDialogFlow.value = false
     }
 
@@ -2670,6 +2753,29 @@ class MainViewModel(
     companion object {
         internal const val MAX_QR_POLL_NETWORK_RETRIES = 3
         private const val MANUAL_REDEEM_REFRESH_COOLDOWN_MILLIS = 3_000L
+        internal const val AUTO_UPDATE_CHECK_INTERVAL_MILLIS = 48L * 60L * 60L * 1000L
+
+        internal fun isAutoUpdateCheckDue(
+            lastCheckMillis: Long,
+            nowMillis: Long,
+            intervalMillis: Long = AUTO_UPDATE_CHECK_INTERVAL_MILLIS
+        ): Boolean {
+            if (lastCheckMillis <= 0L) return true
+            val elapsed = nowMillis - lastCheckMillis
+            return elapsed !in 0 until intervalMillis
+        }
+
+        internal fun shouldAutoPromptUpdate(
+            tagName: String,
+            dismissedTag: String?,
+            isSyncing: Boolean = false,
+            hasPendingGeetest: Boolean = false
+        ): Boolean {
+            val cleanedTag = tagName.trim()
+            if (cleanedTag.isEmpty()) return false
+            if (isSyncing || hasPendingGeetest) return false
+            return cleanedTag != dismissedTag?.trim()
+        }
 
         private fun dailyNoteKey(sessionKey: String, roleKey: String): String =
             "$sessionKey::$roleKey"

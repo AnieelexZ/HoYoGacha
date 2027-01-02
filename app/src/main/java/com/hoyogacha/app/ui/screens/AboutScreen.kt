@@ -80,6 +80,7 @@ fun AboutScreen(
     onForceCheckForUpdate: () -> Unit = onCheckForUpdate,
     onOpenUpdateDialog: () -> Unit,
     onDismissUpdateDialog: () -> Unit,
+    onDismissUpdateForVersion: (String) -> Unit = { onDismissUpdateDialog() },
     onStartUpdateDownload: (AppUpdateInfo) -> Unit = {},
     onCancelUpdateDownload: () -> Unit = {},
     onInstallUpdateApk: (String) -> Unit = {},
@@ -479,7 +480,7 @@ fun AboutScreen(
                         GlassDialogButton(
                             onClick = {
                                 haptics.tap()
-                                onDismissUpdateDialog()
+                                onDismissUpdateForVersion(availableUpdate.tagName)
                             },
                             role = GlassDialogButtonRole.Normal,
                             modifier = Modifier.fillMaxWidth()
@@ -492,6 +493,11 @@ fun AboutScreen(
                     is AppUpdateDownloadState.Failed -> {
                         val preferredUrls = availableUpdate.preferredDownloadUrls
                         val preferredBrowserUrl = preferredUrls.firstOrNull() ?: availableUpdate.releaseUrl
+                        val primaryLabel = when {
+                            preferredUrls.isEmpty() -> "浏览器下载安装包"
+                            activeDownloadState is AppUpdateDownloadState.Failed -> "重试下载"
+                            else -> "应用内下载并安装"
+                        }
                         GlassDialogButton(
                             onClick = {
                                 haptics.confirm()
@@ -504,7 +510,7 @@ fun AboutScreen(
                             role = GlassDialogButtonRole.Primary,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (preferredUrls.isNotEmpty()) "应用内下载并安装" else "浏览器下载安装包")
+                            Text(primaryLabel)
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -553,7 +559,7 @@ fun AboutScreen(
                             GlassDialogButton(
                                 onClick = {
                                     haptics.tap()
-                                    onDismissUpdateDialog()
+                                    onDismissUpdateForVersion(availableUpdate.tagName)
                                 },
                                 role = GlassDialogButtonRole.Normal,
                                 modifier = Modifier.weight(1f)

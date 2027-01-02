@@ -260,4 +260,68 @@ class AppUpdateDownloaderTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun downloadApk_rejectsTextAndJsonContentTypesAndFallsBack() = runBlocking {
+        val tempDir = Files.createTempDirectory("apk-dl-ctype-").toFile()
+        try {
+            val payload = "VALID-APK-BINARY-v2.4.1".toByteArray()
+            val info = sampleUpdateInfo(
+                bytes = payload,
+                mirrors = listOf(fastlyUrl, cdnUrl),
+                downloadUrl = githubUrl
+            )
+            val attemptedUrls = mutableListOf<String>()
+
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val url = chain.request().url.toString()
+                    attemptedUrls += url
+                    when (url) {
+                        fastlyUrl -> Response.Builder()
+                            .request(chain.request())
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Type", "text/plain; charset=utf-8")
+                            .body("CDN error text".toResponseBody("text/plain".toMediaType()))
+                            .build()
+
+                        cdnUrl -> Response.Builder()
+                            .request(chain.request())
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Type", "application/json")
+                            .body("{\"error\":\"rate_limited\"}".toResponseBody("application/json".toMediaType()))
+                            .build()
+
+                        githubUrl -> Response.Builder()
+                            .request(chain.request())
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Type", "application/octet-stream")
+                            .body(payload.toResponseBody("application/octet-stream".toMediaType()))
+                            .build()
+
+                        else -> error("Unexpected url: $url")
+                    }
+                }
+                .build()
+
+            val downloader = AppUpdateDownloader(
+                updatesDir = tempDir,
+                httpClient = client,
+                clock = System::currentTimeMillis,
+                urlSanitizer = AppUpdateChecker::sanitizeDownloadUrl
+            )
+            val result = downloader.downloadApk(info) {}
+
+            assertTrue(result is AppUpdateDownloadState.ReadyToInstall)
+            assertEquals(listOf(fastlyUrl, cdnUrl, githubUrl), attemptedUrls)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

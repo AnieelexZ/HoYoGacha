@@ -74,11 +74,36 @@ class UserPreferencesStore(
         }
     }
 
+    fun loadLastAutoUpdateCheckMillis(): Long {
+        return storage.getString(KEY_LAST_AUTO_UPDATE_CHECK_MILLIS)
+            ?.trim()
+            ?.toLongOrNull()
+            ?.coerceAtLeast(0L)
+            ?: 0L
+    }
+
+    fun saveLastAutoUpdateCheckMillis(millis: Long) {
+        storage.putString(KEY_LAST_AUTO_UPDATE_CHECK_MILLIS, millis.coerceAtLeast(0L).toString())
+    }
+
+    fun loadDismissedUpdateTag(): String? {
+        return storage.getString(KEY_DISMISSED_UPDATE_TAG)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    fun saveDismissedUpdateTag(tag: String?) {
+        val cleaned = tag?.trim()?.takeIf { it.isNotEmpty() }
+        storage.putString(KEY_DISMISSED_UPDATE_TAG, cleaned)
+    }
+
     private fun uidKeyFor(game: GameType): String = "$KEY_SELECTED_UID_PREFIX${game.code}"
 
     companion object {
         private const val PREFS_NAME = "hoyogacha_user_prefs_v1"
         private const val KEY_SELECTED_GAME = "last_selected_game"
         private const val KEY_SELECTED_UID_PREFIX = "last_selected_uid_"
+        private const val KEY_LAST_AUTO_UPDATE_CHECK_MILLIS = "last_auto_update_check_millis"
+        private const val KEY_DISMISSED_UPDATE_TAG = "dismissed_update_tag"
     }
 }

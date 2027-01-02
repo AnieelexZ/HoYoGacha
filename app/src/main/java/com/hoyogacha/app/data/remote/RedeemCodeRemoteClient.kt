@@ -92,20 +92,27 @@ class RedeemCodeRemoteClient(
         }
     }
 
-    private suspend fun fetchForGame(game: GameType, nowMillis: Long): Result<List<RedeemCodeItem>> {
-        val liveResult = runCatchingNonCancellation { fetchMiyousheLivestream(game, nowMillis) }
-        val communityResult = runCatchingNonCancellation { fetchCommunityMirror(game, nowMillis) }
+    private suspend fun fetchForGame(game: GameType, nowMillis: Long): Result<List<RedeemCodeItem>> =
+        coroutineScope {
+            val liveDeferred = async {
+                runCatchingNonCancellation { fetchMiyousheLivestream(game, nowMillis) }
+            }
+            val communityDeferred = async {
+                runCatchingNonCancellation { fetchCommunityMirror(game, nowMillis) }
+            }
+            val liveResult = liveDeferred.await()
+            val communityResult = communityDeferred.await()
 
-        if (liveResult.isFailure && communityResult.isFailure) {
-            return Result.failure(liveResult.exceptionOrNull() ?: IOException("拉取失败"))
-        }
+            if (liveResult.isFailure && communityResult.isFailure) {
+                return@coroutineScope Result.failure(liveResult.exceptionOrNull() ?: IOException("拉取失败"))
+            }
 
-        val combined = buildList {
-            liveResult.getOrNull()?.let { addAll(it) }
-            communityResult.getOrNull()?.let { addAll(it) }
+            val combined = buildList {
+                liveResult.getOrNull()?.let { addAll(it) }
+                communityResult.getOrNull()?.let { addAll(it) }
+            }
+            Result.success(mergeAndDeduplicate(combined, nowMillis))
         }
-        return Result.success(mergeAndDeduplicate(combined, nowMillis))
-    }
 
     private suspend fun fetchMiyousheLivestream(
         game: GameType,

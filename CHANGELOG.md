@@ -2,6 +2,21 @@
 
 本项目所有重要变更均记录于此文件。
 
+## [v2.4.1-rc1] - 2027-01-02
+
+`versionCode = 235` · 预发布测试版（最低支持 Android 8.0 / API 26）
+
+### 48 小时静默自动检查更新与体验打磨
+- **2 天周期静默自动更新检查**：在 `UserPreferencesStore` 新增 `last_auto_update_check_millis` 与 `dismissed_update_tag` 持久化读写；`MainViewModel` 新增 `triggerAutoUpdateCheckIfEligible`（进程内防重入、48 小时周期冷却、异常静默忽略不弹窗/不覆盖状态、同步或极验中不打断）与 `dismissUpdateForVersion`，并在 `MainActivity` 的 `ON_RESUME` 延迟 `2500ms` 挂载触发；手动检查成功时同步刷新检查时间戳且不受忽略版本限制。
+- **更新弹窗交互微调**：`AboutScreen` 更新弹窗中点击「暂不更新」记录当前版本不再自动弹窗（点击「后台下载」关闭弹窗不计入忽略），下载失败态主按钮文案改为「重试下载」。
+
+### 网络加速、下载校验加固与安装包精简
+- **前瞻兑换码双路并发加速**：`RedeemCodeRemoteClient.fetchForGame` 改用 `coroutineScope` + `async` 并发拉取米游社官方前瞻源与社区镜像源，避免 GitHub raw 备用源超时拖慢官方源返回。
+- **下载器响应头拦截增强**：`AppUpdateDownloader` 拦截全部 `text/*` 与 `application/json` 响应，及时切线避免无效流式读取。
+- **权限清理与 APK 体积无痛精简**：移除 `AndroidManifest.xml` 中废弃的 `WRITE_EXTERNAL_STORAGE` 声明；`app/build.gradle.kts` 新增 `arm64-v8a` / `armeabi-v7a` ABI 过滤并排除冗余 `META-INF` 与 `kotlin_builtins` 资源（保留 `baseline.prof`、`publicsuffixes.gz` 及 `MainActivity` 所需的 `libs.miuix.material`）；`app/proguard-rules.pro` 新增 `-renamesourcefileattribute SourceFile`。
+
+---
+
 ## [v2.4.0] - 2027-01-02
 
 `versionCode = 234` · 正式签名 Release 构建（最低支持 Android 8.0 / API 26）

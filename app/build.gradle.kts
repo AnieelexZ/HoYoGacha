@@ -19,10 +19,14 @@ android {
         applicationId = "com.hoyogacha.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 234
-        versionName = "2.4.0"
+        versionCode = 235
+        versionName = "2.4.1-rc1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     androidResources {
@@ -35,6 +39,10 @@ android {
                 "DebugProbesKt.bin",
                 "META-INF/*.version",
                 "META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/**/LICENSE.txt",
+                "META-INF/version-control-info.textproto",
+                "META-INF/**/verification.properties",
+                "kotlin/**/*.kotlin_builtins",
                 "kotlin-tooling-metadata.json"
             )
         }

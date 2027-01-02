@@ -210,6 +210,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                 Lifecycle.Event.ON_RESUME -> {
                     animatorDurationScale = readSystemAnimatorDurationScale(context)
                     viewModel.triggerAutoDailyCheckInIfEligible(initialDelayMillis = 600L)
+                    viewModel.triggerAutoUpdateCheckIfEligible(initialDelayMillis = 2500L)
                 }
 
                 Lifecycle.Event.ON_STOP -> {
@@ -764,6 +765,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             onForceCheckForUpdate = { viewModel.checkForFormalUpdate(forceRefresh = true) },
                             onOpenUpdateDialog = viewModel::openUpdateDialog,
                             onDismissUpdateDialog = viewModel::dismissUpdateDialog,
+                            onDismissUpdateForVersion = viewModel::dismissUpdateForVersion,
                             onStartUpdateDownload = viewModel::startAppUpdateDownload,
                             onCancelUpdateDownload = viewModel::cancelAppUpdateDownload,
                             onInstallUpdateApk = ::launchApkInstall,
