@@ -12,6 +12,7 @@ import com.hoyogacha.app.data.local.DailyNoteCacheStore
 import com.hoyogacha.app.data.local.GachaAccountEntity
 import com.hoyogacha.app.data.local.GachaRecordEntity
 import com.hoyogacha.app.data.local.PassportSessionStore
+import com.hoyogacha.app.data.local.RedeemCodeCacheStore
 import com.hoyogacha.app.data.local.SavedPassportSession
 import com.hoyogacha.app.data.local.UserPreferencesStore
 import com.hoyogacha.app.data.local.ZzzOfficialBannerSummaryEntity
@@ -31,6 +32,7 @@ import com.hoyogacha.app.data.remote.PassportApiException
 import com.hoyogacha.app.data.remote.PassportRemoteClient
 import com.hoyogacha.app.data.remote.QrLoginTicket
 import com.hoyogacha.app.data.remote.QrPollState
+import com.hoyogacha.app.data.remote.RedeemCodeRemoteClient
 import com.hoyogacha.app.data.remote.ZzzOfficialGachaRemoteClient
 import com.hoyogacha.app.data.repository.GachaRepository
 import com.hoyogacha.app.domain.GachaStatisticsCalculator
@@ -44,6 +46,7 @@ import com.hoyogacha.app.model.GameType
 import com.hoyogacha.app.model.GeetestChallengeRequest
 import com.hoyogacha.app.model.GeetestProof
 import com.hoyogacha.app.model.ParsedGachaUrl
+import com.hoyogacha.app.model.RedeemCodeFeedState
 import com.hoyogacha.app.model.RoleDailyNote
 import com.hoyogacha.app.model.RoleDailyNoteState
 import kotlinx.coroutines.CancellationException
@@ -90,6 +93,7 @@ data class RecordDisplayItem(
     val bannerName: String,
     val iconUrl: String? = null,
     val pityUsed: Int? = null,
+    val isCapturingRadiance: Boolean = false,
     val isOfficialHistoryOnly: Boolean = false
 )
 
@@ -149,6 +153,7 @@ data class MainUiState(
     val isRefreshingAllDailyNotes: Boolean = false,
     val checkInStatesByKey: Map<String, CheckInRecordState> = emptyMap(),
     val isCheckingInAll: Boolean = false,
+    val redeemCodeState: RedeemCodeFeedState = RedeemCodeFeedState(),
     val pendingGeetestChallenge: GeetestChallengeRequest? = null,
     val appUpdateState: AppUpdateState = AppUpdateState.Idle,
     val showUpdateDialog: Boolean = false
@@ -170,6 +175,8 @@ class MainViewModel(
     dailyNoteCacheStoreProvider: () -> DailyNoteCacheStore,
     checkInCacheStoreProvider: () -> CheckInCacheStore,
     checkInRemoteClientProvider: () -> CheckInRemoteClient,
+    redeemCodeCacheStoreProvider: () -> RedeemCodeCacheStore,
+    redeemCodeRemoteClientProvider: () -> RedeemCodeRemoteClient,
     appUpdateCheckerProvider: () -> AppUpdateChecker
 ) : ViewModel() {
 
@@ -179,6 +186,8 @@ class MainViewModel(
     private val dailyNoteCacheStore: DailyNoteCacheStore by lazy(dailyNoteCacheStoreProvider)
     private val checkInCacheStore: CheckInCacheStore by lazy(checkInCacheStoreProvider)
     private val checkInRemoteClient: CheckInRemoteClient by lazy(checkInRemoteClientProvider)
+    private val redeemCodeCacheStore: RedeemCodeCacheStore by lazy(redeemCodeCacheStoreProvider)
+    private val redeemCodeRemoteClient: RedeemCodeRemoteClient by lazy(redeemCodeRemoteClientProvider)
     private val appUpdateChecker: AppUpdateChecker by lazy(appUpdateCheckerProvider)
 
     private data class CheckInTarget(
@@ -211,6 +220,7 @@ class MainViewModel(
     private val isRefreshingAllDailyNotesFlow = MutableStateFlow(false)
     private val checkInStatesByKeyFlow = MutableStateFlow<Map<String, CheckInRecordState>>(emptyMap())
     private val isCheckingInAllFlow = MutableStateFlow(false)
+    private val redeemCodeStateFlow = MutableStateFlow(RedeemCodeFeedState())
     private val pendingGeetestChallengeFlow = MutableStateFlow<GeetestChallengeRequest?>(null)
     private val appUpdateStateFlow = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     private val showUpdateDialogFlow = MutableStateFlow(false)
@@ -240,6 +250,7 @@ class MainViewModel(
     private val dailyNoteBatchLock = Any()
     private val checkInInfoQueryLock = Any()
     private val autoCheckInLock = Any()
+    private val redeemCodeLock = Any()
     private val isLoadingDemoData = AtomicBoolean(false)
 
     private var syncJob: Job? = null
@@ -247,6 +258,8 @@ class MainViewModel(
     private var dailyNoteBatchJob: Job? = null
     private var checkInJob: Job? = null
     private var autoCheckInJob: Job? = null
+    private var redeemCodeJob: Job? = null
+    private var lastManualRedeemRefreshMillis: Long = 0L
     private var activeGeetestFlow: PendingGeetestFlow? = null
 
     private var queriedCheckInKeysDate: String = ""
@@ -425,6 +438,10 @@ class MainViewModel(
             val pityMap = stats.bannerStats
                 .flatMap { it.highRankHistory }
                 .associate { it.recordId to it.pityUsed }
+            val radianceRecordIds = stats.bannerStats
+                .flatMap { it.highRankHistory }
+                .filter { it.isCapturingRadiance }
+                .mapTo(HashSet()) { it.recordId }
 
             val detailedNonLowRank = records.filterNot { game.isLowRank(it.rankType) }
             val officialOnlyRecordIds = HashSet<String>(supplementarySRanks.size)
@@ -472,6 +489,7 @@ class MainViewModel(
             ComputedAnalytics(
                 overviewStats = stats,
                 highRankPityMap = pityMap,
+                capturingRadianceRecordIds = radianceRecordIds,
                 allRecordsCount = records.size,
                 nonLowRankRecords = combinedNonLowRank,
                 officialOnlyRecordIds = officialOnlyRecordIds,
@@ -526,6 +544,7 @@ class MainViewModel(
                             records = analytics.nonLowRankRecords,
                             filter = filter,
                             highRankPityMap = analytics.highRankPityMap,
+                            capturingRadianceRecordIds = analytics.capturingRadianceRecordIds,
                             officialOnlyRecordIds = analytics.officialOnlyRecordIds,
                             officialIconUrlsById = analytics.officialIconUrlsById,
                             iconCatalog = iconCatalog
@@ -582,6 +601,7 @@ class MainViewModel(
         isRefreshingAllDailyNotesFlow,
         checkInStatesByKeyFlow,
         isCheckingInAllFlow,
+        redeemCodeStateFlow,
         pendingGeetestChallengeFlow
     ) { values ->
         PassportMetaBundle(
@@ -592,7 +612,8 @@ class MainViewModel(
             isRefreshingAllDailyNotes = values[4] as Boolean,
             checkInStatesByKey = values[5] as Map<String, CheckInRecordState>,
             isCheckingInAll = values[6] as Boolean,
-            pendingGeetestChallenge = values[7] as GeetestChallengeRequest?
+            redeemCodeState = values[7] as RedeemCodeFeedState,
+            pendingGeetestChallenge = values[8] as GeetestChallengeRequest?
         )
     }
 
@@ -679,6 +700,7 @@ class MainViewModel(
             isRefreshingAllDailyNotes = passportMeta.isRefreshingAllDailyNotes,
             checkInStatesByKey = passportMeta.checkInStatesByKey,
             isCheckingInAll = passportMeta.isCheckingInAll,
+            redeemCodeState = passportMeta.redeemCodeState,
             pendingGeetestChallenge = passportMeta.pendingGeetestChallenge,
             appUpdateState = meta.appUpdateState,
             showUpdateDialog = meta.showUpdateDialog
@@ -2158,11 +2180,84 @@ class MainViewModel(
         }
     }
 
+    fun loadRedeemCodesIfNeeded() {
+        viewModelScope.launch {
+            val cached = withContext(Dispatchers.IO) {
+                redeemCodeCacheStore.loadActive()
+            }
+            val shouldRefresh = withContext(Dispatchers.IO) {
+                redeemCodeCacheStore.isStale()
+            }
+            redeemCodeStateFlow.update { current ->
+                current.copy(
+                    items = cached.items,
+                    lastFetchedAtMillis = cached.fetchedAtMillis,
+                    errorMessage = if (cached.items.isNotEmpty()) null else current.errorMessage
+                )
+            }
+            if (shouldRefresh) {
+                refreshRedeemCodes(userInitiated = false)
+            }
+        }
+    }
+
+    fun refreshRedeemCodes(userInitiated: Boolean = true) {
+        val now = System.currentTimeMillis()
+        synchronized(redeemCodeLock) {
+            if (redeemCodeJob?.isActive == true) return
+            if (userInitiated && now - lastManualRedeemRefreshMillis in 0L until MANUAL_REDEEM_REFRESH_COOLDOWN_MILLIS) {
+                return
+            }
+            if (userInitiated) {
+                lastManualRedeemRefreshMillis = now
+            }
+            redeemCodeJob = viewModelScope.launch {
+                redeemCodeStateFlow.update { it.copy(isLoading = true, errorMessage = null) }
+                try {
+                    val result = redeemCodeRemoteClient.fetchAllActiveCodes()
+                    result.onSuccess { fetched ->
+                        val saved = withContext(Dispatchers.IO) {
+                            redeemCodeCacheStore.saveFetched(fetched.items)
+                        }
+                        redeemCodeStateFlow.value = RedeemCodeFeedState(
+                            items = saved.items,
+                            isLoading = false,
+                            lastFetchedAtMillis = saved.fetchedAtMillis,
+                            errorMessage = null
+                        )
+                        if (userInitiated) {
+                            val msg = if (saved.items.isEmpty()) {
+                                "当前暂无有效的前瞻兑换码"
+                            } else {
+                                "已获取 ${saved.items.size} 条有效前瞻兑换码"
+                            }
+                            _events.tryEmit(UiEvent.ShowMessage(msg))
+                        }
+                    }.onFailure { err ->
+                        val reason = err.message ?: "请检查网络后重试"
+                        redeemCodeStateFlow.update { current ->
+                            current.copy(
+                                isLoading = false,
+                                errorMessage = if (current.items.isEmpty()) reason else null
+                            )
+                        }
+                        if (userInitiated) {
+                            _events.tryEmit(UiEvent.ShowMessage("前瞻兑换码更新失败：$reason"))
+                        }
+                    }
+                } finally {
+                    redeemCodeStateFlow.update { it.copy(isLoading = false) }
+                }
+            }
+        }
+    }
+
     private fun buildFilteredDisplayItems(
         game: GameType,
         records: List<GachaRecordEntity>,
         filter: RecordsFilterState,
         highRankPityMap: Map<String, Int>,
+        capturingRadianceRecordIds: Set<String>,
         officialOnlyRecordIds: Set<String>,
         officialIconUrlsById: Map<String, String>,
         iconCatalog: IconCatalogSnapshot
@@ -2194,6 +2289,7 @@ class MainViewModel(
                     bannerName = bannerName,
                     iconUrl = iconUrl,
                     pityUsed = highRankPityMap[rec.id],
+                    isCapturingRadiance = rec.id in capturingRadianceRecordIds,
                     isOfficialHistoryOnly = rec.id in officialOnlyRecordIds
                 )
             }
@@ -2428,6 +2524,7 @@ class MainViewModel(
     private data class ComputedAnalytics(
         val overviewStats: AccountOverviewStats = AccountOverviewStats.EMPTY,
         val highRankPityMap: Map<String, Int> = emptyMap(),
+        val capturingRadianceRecordIds: Set<String> = emptySet(),
         val allRecordsCount: Int = 0,
         val nonLowRankRecords: List<GachaRecordEntity> = emptyList(),
         val officialOnlyRecordIds: Set<String> = emptySet(),
@@ -2459,6 +2556,7 @@ class MainViewModel(
         val isRefreshingAllDailyNotes: Boolean,
         val checkInStatesByKey: Map<String, CheckInRecordState>,
         val isCheckingInAll: Boolean,
+        val redeemCodeState: RedeemCodeFeedState,
         val pendingGeetestChallenge: GeetestChallengeRequest?
     )
 
@@ -2473,6 +2571,8 @@ class MainViewModel(
         private val dailyNoteCacheStoreProvider: () -> DailyNoteCacheStore,
         private val checkInCacheStoreProvider: () -> CheckInCacheStore,
         private val checkInRemoteClientProvider: () -> CheckInRemoteClient,
+        private val redeemCodeCacheStoreProvider: () -> RedeemCodeCacheStore,
+        private val redeemCodeRemoteClientProvider: () -> RedeemCodeRemoteClient,
         private val appUpdateCheckerProvider: () -> AppUpdateChecker
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -2488,6 +2588,8 @@ class MainViewModel(
                 dailyNoteCacheStoreProvider = dailyNoteCacheStoreProvider,
                 checkInCacheStoreProvider = checkInCacheStoreProvider,
                 checkInRemoteClientProvider = checkInRemoteClientProvider,
+                redeemCodeCacheStoreProvider = redeemCodeCacheStoreProvider,
+                redeemCodeRemoteClientProvider = redeemCodeRemoteClientProvider,
                 appUpdateCheckerProvider = appUpdateCheckerProvider
             ) as T
         }
@@ -2495,6 +2597,7 @@ class MainViewModel(
 
     companion object {
         internal const val MAX_QR_POLL_NETWORK_RETRIES = 3
+        private const val MANUAL_REDEEM_REFRESH_COOLDOWN_MILLIS = 3_000L
 
         private fun dailyNoteKey(sessionKey: String, roleKey: String): String =
             "$sessionKey::$roleKey"

@@ -9,6 +9,7 @@ import com.hoyogacha.app.data.local.AppDatabase
 import com.hoyogacha.app.data.local.CheckInCacheStore
 import com.hoyogacha.app.data.local.DailyNoteCacheStore
 import com.hoyogacha.app.data.local.PassportSessionStore
+import com.hoyogacha.app.data.local.RedeemCodeCacheStore
 import com.hoyogacha.app.data.local.UserPreferencesStore
 import com.hoyogacha.app.data.remote.AppUpdateChecker
 import com.hoyogacha.app.data.remote.CheckInRemoteClient
@@ -16,6 +17,7 @@ import com.hoyogacha.app.data.remote.DailyNoteRemoteClient
 import com.hoyogacha.app.data.remote.GachaApiClient
 import com.hoyogacha.app.data.remote.ItemIconRepository
 import com.hoyogacha.app.data.remote.PassportRemoteClient
+import com.hoyogacha.app.data.remote.RedeemCodeRemoteClient
 import com.hoyogacha.app.data.remote.ZzzOfficialGachaRemoteClient
 import com.hoyogacha.app.data.repository.GachaRepository
 import okhttp3.OkHttpClient
@@ -63,6 +65,8 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
 
     val checkInCacheStore: CheckInCacheStore by lazy { CheckInCacheStore(this) }
 
+    val redeemCodeCacheStore: RedeemCodeCacheStore by lazy { RedeemCodeCacheStore(this) }
+
     val passportRemoteClient: PassportRemoteClient by lazy {
         PassportRemoteClient(
             sharedHttpClient.newBuilder()
@@ -103,6 +107,18 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
                 .connectTimeout(12, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
                 .callTimeout(25, TimeUnit.SECONDS)
+                .build()
+        )
+    }
+
+    val redeemCodeRemoteClient: RedeemCodeRemoteClient by lazy {
+        RedeemCodeRemoteClient(
+            sharedHttpClient.newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .callTimeout(12, TimeUnit.SECONDS)
                 .build()
         )
     }

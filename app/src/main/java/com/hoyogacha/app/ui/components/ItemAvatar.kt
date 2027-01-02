@@ -39,14 +39,17 @@ fun ItemAvatar(
     isHighRank: Boolean,
     isMidRank: Boolean,
     size: Dp = 42.dp,
+    isCapturingRadiance: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val borderColor = when {
+        isHighRank && isCapturingRadiance -> GachaColors.CapturingRadianceViolet
         isHighRank -> GachaColors.HighRankGold
         isMidRank -> GachaColors.MidRankPurple
         else -> GachaColors.LowRankBlue
     }
     val backgroundBrush = when {
+        isHighRank && isCapturingRadiance -> GachaColors.CapturingRadianceBrush
         isHighRank -> HighRankBrush
         isMidRank -> MidRankBrush
         else -> LowRankBrush

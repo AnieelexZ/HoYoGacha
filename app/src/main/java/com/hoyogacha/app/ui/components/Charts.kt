@@ -404,7 +404,8 @@ fun HighRankHorizontalStrip(
                         iconUrl = pull.iconUrl,
                         isHighRank = true,
                         isMidRank = false,
-                        size = 42.dp
+                        size = 42.dp,
+                        isCapturingRadiance = pull.isCapturingRadiance
                     )
                     when {
                         pull.isOffBanner -> {
@@ -417,6 +418,22 @@ fun HighRankHorizontalStrip(
                                 Text(
                                     text = "歪",
                                     fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        pull.isCapturingRadiance -> {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(GachaColors.CapturingRadianceViolet)
+                                    .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                            ) {
+                                Text(
+                                    text = "明光",
+                                    fontSize = 8.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
@@ -514,7 +531,8 @@ fun PityHistoryBarChart(
                     iconUrl = pull.iconUrl,
                     isHighRank = true,
                     isMidRank = false,
-                    size = 28.dp
+                    size = 28.dp,
+                    isCapturingRadiance = pull.isCapturingRadiance
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(

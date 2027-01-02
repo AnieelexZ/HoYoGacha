@@ -43,6 +43,7 @@ data class HighRankPull(
     val itemType: String,
     val isOffBanner: Boolean,
     val isGuaranteed: Boolean,
+    val isCapturingRadiance: Boolean = false,
     val iconUrl: String? = null,
     val isOfficialHistoryOnly: Boolean = false,
     val officialIconUrl: String? = null
@@ -68,7 +69,8 @@ data class BannerStats(
     val highRankHistory: List<HighRankPull>,
     val unknownNonHighCount: Int = 0,
     val hasOfficialHistorySupplement: Boolean = false,
-    val hasDetailedRecords: Boolean = true
+    val hasDetailedRecords: Boolean = true,
+    val capturingRadianceCount: Int = 0
 ) {
     val fiftyFiftyTotal: Int
         get() = fiftyFiftyWins + fiftyFiftyLosses

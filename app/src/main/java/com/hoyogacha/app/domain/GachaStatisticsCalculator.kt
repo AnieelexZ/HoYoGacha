@@ -600,6 +600,9 @@ object GachaStatisticsCalculator {
         var fiftyFiftyWins = 0
         var fiftyFiftyLosses = 0
         var isNextGuaranteed = false
+        val tracksCapturingRadiance = game == GameType.GENSHIN && banner.code == "301"
+        var radianceCounter = CAPTURING_RADIANCE_INITIAL_COUNTER
+        var capturingRadianceCount = 0
         val highPulls = ArrayList<HighRankPull>()
 
         for (record in sorted) {
@@ -617,6 +620,30 @@ object GachaStatisticsCalculator {
                         itemName = record.name,
                         pullTime = record.time
                     )
+
+                    var isCapturingRadiance = false
+                    if (tracksCapturingRadiance) {
+                        val pullEpochSec = parseTimeToEpochSecUtc8(record.time)
+                        if (pullEpochSec != null && pullEpochSec >= GENSHIN_CAPTURING_RADIANCE_START_EPOCH_SEC) {
+                            when {
+                                guaranteed -> {
+                                    // Guaranteed UP preserves the Capturing Radiance counter
+                                }
+                                offBanner -> {
+                                    radianceCounter = (radianceCounter + 1).coerceAtMost(CAPTURING_RADIANCE_MAX_COUNTER)
+                                }
+                                else -> {
+                                    if (radianceCounter >= CAPTURING_RADIANCE_MAX_COUNTER) {
+                                        isCapturingRadiance = true
+                                        capturingRadianceCount += 1
+                                        radianceCounter = CAPTURING_RADIANCE_INITIAL_COUNTER
+                                    } else {
+                                        radianceCounter = (radianceCounter - 1).coerceAtLeast(0)
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     if (banner.tracksFiftyFifty) {
                         if (guaranteed) {
@@ -640,7 +667,8 @@ object GachaStatisticsCalculator {
                             pityUsed = currentHighPity,
                             itemType = record.itemType,
                             isOffBanner = offBanner,
-                            isGuaranteed = guaranteed
+                            isGuaranteed = guaranteed,
+                            isCapturingRadiance = isCapturingRadiance
                         )
                     )
                     currentHighPity = 0
@@ -681,7 +709,13 @@ object GachaStatisticsCalculator {
             highRankHistory = highPulls.reversed(),
             unknownNonHighCount = 0,
             hasOfficialHistorySupplement = false,
-            hasDetailedRecords = true
+            hasDetailedRecords = true,
+            capturingRadianceCount = capturingRadianceCount
         )
     }
+
+    private const val CAPTURING_RADIANCE_INITIAL_COUNTER = 1
+    private const val CAPTURING_RADIANCE_MAX_COUNTER = 3
+    private val GENSHIN_CAPTURING_RADIANCE_START_EPOCH_SEC: Long =
+        LocalDateTime.of(2024, 8, 28, 6, 0, 0).toEpochSecond(UTC_PLUS_8)
 }

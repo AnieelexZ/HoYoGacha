@@ -244,4 +244,104 @@ class GachaStatisticsCalculatorTest {
         assertTrue(byId["3"]!!.isOffBanner)
         assertTrue(byId["4"]!!.isGuaranteed)
     }
+
+    @Test
+    fun genshinCapturingRadiance_initialCounter1TriggersAfterTwo5050LossesAndResetsTo1() {
+        fun giPull(
+            id: String,
+            time: String,
+            itemId: String,
+            name: String,
+            rawBanner: String = "301"
+        ) = GachaRecordEntity(
+            id = id,
+            gameCode = GameType.GENSHIN.code,
+            uid = "100000002",
+            gachaType = rawBanner,
+            uigfGachaType = "301",
+            itemId = itemId,
+            time = time,
+            name = name,
+            itemType = "角色",
+            rankType = "5"
+        )
+
+        val records = listOf(
+            // Pre-5.0 losses must not advance the counter (counter stays at initial 1)
+            giPull("1", "2024-08-01 12:00:00", "10000016", "迪卢克"),
+            giPull("2", "2024-08-02 12:00:00", "10000098", "克洛琳德"),
+            giPull("3", "2024-08-27 23:59:59", "10000035", "七七"),
+            // Post-5.0 guaranteed UP consumes pre-5.0 guarantee without changing counter (stays 1)
+            giPull("4", "2024-08-28 06:00:00", "10000102", "玛拉妮"),
+            // 1st 5.0 50/50 loss (banner 400 shared): counter 1 -> 2
+            giPull("5", "2024-09-01 12:00:00", "10000041", "莫娜", rawBanner = "400"),
+            // Guaranteed UP: counter stays 2
+            giPull("6", "2024-09-02 12:00:00", "10000101", "基尼奇"),
+            // 2nd 5.0 50/50 loss: counter 2 -> 3
+            giPull("7", "2024-10-01 12:00:00", "10000003", "琴"),
+            // Guaranteed UP: counter stays 3
+            giPull("8", "2024-10-02 12:00:00", "10000103", "希诺宁"),
+            // Next 50/50 UP at counter == 3 -> Capturing Radiance! Counter resets to 1
+            giPull("9", "2024-11-01 12:00:00", "10000104", "恰斯卡"),
+            // Verify counter reset to 1 (not 0): two more losses (1->2->3) trigger radiance again
+            giPull("10", "2024-12-01 12:00:00", "10000016", "迪卢克"),
+            giPull("11", "2024-12-02 12:00:00", "10000106", "玛薇卡"),
+            giPull("12", "2025-01-01 12:00:00", "10000035", "七七"),
+            giPull("13", "2025-01-02 12:00:00", "10000107", "茜特菈莉"),
+            giPull("14", "2025-02-01 12:00:00", "10000108", "瓦雷莎")
+        )
+
+        val stats = GachaStatisticsCalculator.calculate(GameType.GENSHIN, records)
+        val charBanner = stats.bannerStats.first { it.bannerCode == "301" }
+        val byId = charBanner.highRankHistory.associateBy { it.recordId }
+
+        assertEquals(2, charBanner.capturingRadianceCount)
+        assertFalse(byId["4"]!!.isCapturingRadiance)
+        assertTrue(byId["9"]!!.isCapturingRadiance)
+        assertTrue(byId["14"]!!.isCapturingRadiance)
+        // Non-triggering pulls remain false
+        assertFalse(byId["6"]!!.isCapturingRadiance)
+        assertFalse(byId["8"]!!.isCapturingRadiance)
+    }
+
+    @Test
+    fun genshinCapturingRadiance_winDecrementsCounterToZeroRequiringThreeLosses() {
+        fun giPull(id: String, time: String, itemId: String, name: String) = GachaRecordEntity(
+            id = id,
+            gameCode = GameType.GENSHIN.code,
+            uid = "100000003",
+            gachaType = "301",
+            uigfGachaType = "301",
+            itemId = itemId,
+            time = time,
+            name = name,
+            itemType = "角色",
+            rankType = "5"
+        )
+
+        val records = listOf(
+            // Initial 1 -> 50/50 win drops counter to 0
+            giPull("1", "2024-09-01 10:00:00", "10000102", "玛拉妮"),
+            // Loss 1 (0 -> 1) + Guaranteed
+            giPull("2", "2024-09-05 10:00:00", "10000016", "迪卢克"),
+            giPull("3", "2024-09-06 10:00:00", "10000101", "基尼奇"),
+            // Loss 2 (1 -> 2) + Guaranteed
+            giPull("4", "2024-10-05 10:00:00", "10000041", "莫娜"),
+            giPull("5", "2024-10-06 10:00:00", "10000103", "希诺宁"),
+            // Loss 3 (2 -> 3) + Guaranteed
+            giPull("6", "2024-11-05 10:00:00", "10000003", "琴"),
+            giPull("7", "2024-11-06 10:00:00", "10000104", "恰斯卡"),
+            // Next 50/50 UP at counter == 3 -> Capturing Radiance!
+            giPull("8", "2024-12-05 10:00:00", "10000106", "玛薇卡")
+        )
+
+        val stats = GachaStatisticsCalculator.calculate(GameType.GENSHIN, records)
+        val charBanner = stats.bannerStats.first { it.bannerCode == "301" }
+        val byId = charBanner.highRankHistory.associateBy { it.recordId }
+
+        assertEquals(1, charBanner.capturingRadianceCount)
+        assertFalse(byId["1"]!!.isCapturingRadiance)
+        assertFalse(byId["7"]!!.isCapturingRadiance)
+        assertTrue(byId["8"]!!.isCapturingRadiance)
+    }
 }

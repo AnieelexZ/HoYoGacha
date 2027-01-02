@@ -3,6 +3,7 @@ package com.hoyogacha.app.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.hoyogacha.app.model.GameType
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -31,6 +32,10 @@ object GachaColors {
     // Banner status badges
     val OffBannerRed = Color(0xFFE54545)
     val GuaranteedTeal = Color(0xFF0E9F8B)
+    val CapturingRadianceViolet = Color(0xFF9B5DE5)
+    val CapturingRadianceBrush = Brush.linearGradient(
+        listOf(Color(0xFF7FA8FF), Color(0xFFB388FF), Color(0xFFF08CD5))
+    )
     val HistoryNeutralGray = Color(0xFF8E96A4)
 
     // HyperOS per-game accent colors (used locally on badges/KPIs without rebuilding root theme)

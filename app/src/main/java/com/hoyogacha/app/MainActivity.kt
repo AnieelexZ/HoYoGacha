@@ -136,6 +136,8 @@ class MainActivity : ComponentActivity() {
                         dailyNoteCacheStoreProvider = { app.dailyNoteCacheStore },
                         checkInCacheStoreProvider = { app.checkInCacheStore },
                         checkInRemoteClientProvider = { app.checkInRemoteClient },
+                        redeemCodeCacheStoreProvider = { app.redeemCodeCacheStore },
+                        redeemCodeRemoteClientProvider = { app.redeemCodeRemoteClient },
                         appUpdateCheckerProvider = { app.appUpdateChecker }
                     )
                 )
@@ -272,6 +274,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                 viewModel.ensurePassportSessionsLoaded()
                 viewModel.loadDailyNotesIfNeeded()
                 viewModel.loadTodayCheckInStatusIfNeeded()
+                viewModel.loadRedeemCodesIfNeeded()
             }
             else -> Unit
         }
@@ -628,6 +631,8 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             listState = profileListState,
                             scrollBehavior = profileScrollBehavior,
                             onNavigateToSync = { animateDockTo(AppTab.SYNC.ordinal) },
+                            onRefreshRedeemCodes = { viewModel.refreshRedeemCodes(userInitiated = true) },
+                            onNotifyMessage = viewModel::notifyMessage,
                             onRunAllCheckIns = viewModel::runAllCheckIns,
                             onRunGameBenefitSign = viewModel::runSingleGameBenefitSign,
                             onRefreshAllDailyNotes = viewModel::refreshAllDailyNotes,

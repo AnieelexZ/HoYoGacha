@@ -689,6 +689,40 @@ object AppIcons {
         }
     }
 
+    val ContentCopy: ImageVector by lazy {
+        buildIcon(name = "Rounded.ContentCopy") {
+            iconPath {
+                moveTo(15.0f, 20.0f)
+                horizontalLineTo(5.0f)
+                verticalLineTo(7.0f)
+                curveToRelative(0.0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+                reflectiveCurveToRelative(-1.0f, 0.45f, -1.0f, 1.0f)
+                verticalLineToRelative(13.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(10.0f)
+                curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(-0.45f, -1.0f, -1.0f, -1.0f)
+                close()
+                moveTo(20.0f, 16.0f)
+                verticalLineTo(4.0f)
+                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                horizontalLineTo(9.0f)
+                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(12.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(9.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                close()
+                moveTo(18.0f, 16.0f)
+                horizontalLineTo(9.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(9.0f)
+                verticalLineToRelative(12.0f)
+                close()
+            }
+        }
+    }
+
     private fun ImageVector.Builder.iconPath(block: PathBuilder.() -> Unit) {
         path(
             fill = SolidColor(Color.Black),

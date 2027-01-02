@@ -951,7 +951,8 @@ private fun RecordRowCard(
                 iconUrl = item.iconUrl,
                 isHighRank = isHigh,
                 isMidRank = isMid,
-                size = 44.dp
+                size = 44.dp,
+                isCapturingRadiance = item.isCapturingRadiance
             )
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -970,7 +971,9 @@ private fun RecordRowCard(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     MiniBadge(text = game.rarityLabel(rec.rankType), color = accentColor)
-                    if (rec.itemType.isNotBlank()) {
+                    if (item.isCapturingRadiance) {
+                        MiniBadge(text = "捕获明光", color = GachaColors.CapturingRadianceViolet)
+                    } else if (rec.itemType.isNotBlank()) {
                         MiniBadge(text = rec.itemType, color = Color(0xFF7B8190))
                     }
                     if (item.isOfficialHistoryOnly) {
@@ -1161,6 +1164,9 @@ private fun BannerAnalysisCard(
                 )
                 if (banner.tracksFiftyFifty && banner.nextIsGuaranteed) {
                     MiniBadge("下个大保底", GachaColors.GuaranteedTeal)
+                }
+                if (game == GameType.GENSHIN && banner.capturingRadianceCount > 0) {
+                    MiniBadge("明光 ×${banner.capturingRadianceCount}", GachaColors.CapturingRadianceViolet)
                 }
             }
             Row(

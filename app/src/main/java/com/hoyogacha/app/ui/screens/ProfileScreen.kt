@@ -1,5 +1,8 @@
 package com.hoyogacha.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,6 +43,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +62,8 @@ import com.hoyogacha.app.model.CheckInStatus
 import com.hoyogacha.app.model.DailyNoteItemTone
 import com.hoyogacha.app.model.DailyNoteMetricRow
 import com.hoyogacha.app.model.GameType
+import com.hoyogacha.app.model.RedeemCodeFeedState
+import com.hoyogacha.app.model.RedeemCodeItem
 import com.hoyogacha.app.model.RoleDailyNote
 import com.hoyogacha.app.model.RoleDailyNoteState
 import com.hoyogacha.app.ui.MainUiState
@@ -69,6 +75,7 @@ import com.hoyogacha.app.ui.components.consumeHorizontalNestedScroll
 import com.hoyogacha.app.ui.components.folmePress
 import com.hoyogacha.app.ui.components.rememberAppHaptics
 import com.hoyogacha.app.ui.components.scrollBoundaryHaptics
+import com.hoyogacha.app.ui.components.tabularNumbers
 import com.hoyogacha.app.ui.theme.GachaColors
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
@@ -110,6 +117,8 @@ fun ProfileScreen(
     listState: LazyListState = rememberLazyListState(),
     scrollBehavior: ScrollBehavior? = null,
     onNavigateToSync: () -> Unit,
+    onRefreshRedeemCodes: () -> Unit,
+    onNotifyMessage: (String) -> Unit,
     onRunAllCheckIns: () -> Unit,
     onRunGameBenefitSign: (SavedPassportSession, BoundGameRole) -> Unit,
     onRefreshAllDailyNotes: () -> Unit,
@@ -120,9 +129,12 @@ fun ProfileScreen(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberAppHaptics()
+    val context = LocalContext.current
     var renameTarget by remember { mutableStateOf<GachaAccountEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<GachaAccountEntity?>(null) }
     var selectedGameFilter by remember { mutableStateOf<GameType?>(null) }
+    var selectedRedeemGameFilter by remember { mutableStateOf<GameType?>(null) }
+    var recentlyCopiedKey by remember { mutableStateOf<String?>(null) }
     var relativeTimeTick by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var isStarted by remember(lifecycleOwner) {
@@ -135,8 +147,28 @@ fun ProfileScreen(
         }
     }
 
-    LaunchedEffect(roleEntries.isNotEmpty(), isStarted) {
-        while (roleEntries.isNotEmpty() && isStarted) {
+    val redeemState = uiState.redeemCodeState
+    val activeRedeemCodes = remember(redeemState.items, relativeTimeTick) {
+        val now = System.currentTimeMillis()
+        redeemState.items.filterNot { it.isExpired(now) }
+    }
+    val redeemDistinctGames = remember(activeRedeemCodes) {
+        GameType.entries.filter { game -> activeRedeemCodes.any { it.gameType == game } }
+    }
+    val activeRedeemFilter = selectedRedeemGameFilter?.takeIf { it in redeemDistinctGames }
+    val visibleRedeemCodes = remember(activeRedeemCodes, activeRedeemFilter) {
+        if (activeRedeemFilter == null) activeRedeemCodes else activeRedeemCodes.filter { it.gameType == activeRedeemFilter }
+    }
+
+    LaunchedEffect(recentlyCopiedKey) {
+        if (recentlyCopiedKey != null) {
+            delay(2_000L)
+            recentlyCopiedKey = null
+        }
+    }
+
+    LaunchedEffect(roleEntries.isNotEmpty() || activeRedeemCodes.isNotEmpty(), isStarted) {
+        while ((roleEntries.isNotEmpty() || activeRedeemCodes.isNotEmpty()) && isStarted) {
             delay(60_000L)
             relativeTimeTick += 1
         }
@@ -168,6 +200,17 @@ fun ProfileScreen(
         if (activeFilter == null) roleEntries else roleEntries.filter { it.role.gameType == activeFilter }
     }
 
+    fun copyRedeemText(label: String, text: String, key: String, successMessage: String) {
+        val ok = copyTextToClipboard(context, label, text)
+        if (ok) {
+            haptics.confirm()
+            recentlyCopiedKey = key
+            onNotifyMessage(successMessage)
+        } else {
+            onNotifyMessage("写入剪贴板失败，请重试")
+        }
+    }
+
     LazyColumn(
         state = listState,
         modifier = modifier
@@ -191,6 +234,88 @@ fun ProfileScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Section 0 (Adaptive): Active Livestream Redeem Codes — promoted to top ONLY while active codes exist
+        if (activeRedeemCodes.isNotEmpty()) {
+            item(key = "redeem_codes_header", contentType = "section_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SmallTitle(text = "前瞻兑换码 (${activeRedeemCodes.size})")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (visibleRedeemCodes.size >= 2) {
+                            val copyAllInteraction = remember { MutableInteractionSource() }
+                            val copiedAll = recentlyCopiedKey == "copy_all"
+                            Text(
+                                text = if (copiedAll) "已复制全部" else "复制全部",
+                                style = MiuixTheme.textStyles.footnote1,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (copiedAll) GachaColors.LuckyGreen else MiuixTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .folmePress(copyAllInteraction, PressStyle.Card)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (copiedAll) GachaColors.LuckyGreen.copy(alpha = 0.14f)
+                                        else MiuixTheme.colorScheme.secondaryContainer
+                                    )
+                                    .clickable(interactionSource = copyAllInteraction, indication = null) {
+                                        val joined = visibleRedeemCodes.joinToString("\n") { it.code }
+                                        copyRedeemText(
+                                            label = "前瞻兑换码",
+                                            text = joined,
+                                            key = "copy_all",
+                                            successMessage = "已复制全部 ${visibleRedeemCodes.size} 条兑换码"
+                                        )
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                onRefreshRedeemCodes()
+                            },
+                            enabled = !redeemState.isLoading
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Refresh,
+                                contentDescription = "刷新前瞻兑换码",
+                                tint = if (redeemState.isLoading) {
+                                    MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                                } else {
+                                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "redeem_codes_card", contentType = "redeem_codes_card") {
+                LivestreamRedeemCodesCard(
+                    codes = visibleRedeemCodes,
+                    distinctGames = redeemDistinctGames,
+                    activeFilter = activeRedeemFilter,
+                    isLoading = redeemState.isLoading,
+                    recentlyCopiedKey = recentlyCopiedKey,
+                    relativeTimeTick = relativeTimeTick,
+                    onSelectFilter = { selectedRedeemGameFilter = it },
+                    onCopyCode = { item ->
+                        copyRedeemText(
+                            label = "${item.gameType.shortName}兑换码",
+                            text = item.code,
+                            key = item.stableKey,
+                            successMessage = "已复制 ${item.gameType.shortName}兑换码：${item.code}"
+                        )
+                    }
+                )
+            }
+        }
+
         // Section 1: Daily Check-in (仅游戏福利签到，支持 00:05 后静默自动签到与点击刷新手动签到)
         if (roleEntries.isNotEmpty()) {
             item(key = "daily_checkin_header", contentType = "section_header") {
@@ -349,6 +474,17 @@ fun ProfileScreen(
                     noteState = uiState.dailyNotesByKey[entry.noteKey] ?: RoleDailyNoteState.Idle,
                     relativeTimeTick = relativeTimeTick,
                     onRefresh = { onRefreshSingleDailyNote(entry.session, entry.role) }
+                )
+            }
+        }
+
+        // Compact entry when no livestream redeem codes are currently active (zero top-screen clutter)
+        if (activeRedeemCodes.isEmpty()) {
+            item(key = "redeem_codes_compact_entry", contentType = "redeem_codes_compact_entry") {
+                Spacer(modifier = Modifier.height(2.dp))
+                CompactRedeemCodeCheckRow(
+                    state = redeemState,
+                    onRefresh = onRefreshRedeemCodes
                 )
             }
         }
@@ -1096,4 +1232,268 @@ private fun CheckInRowItem(
         }
     }
 }
+
+@Composable
+private fun LivestreamRedeemCodesCard(
+    codes: List<RedeemCodeItem>,
+    distinctGames: List<GameType>,
+    activeFilter: GameType?,
+    isLoading: Boolean,
+    recentlyCopiedKey: String?,
+    relativeTimeTick: Int,
+    onSelectFilter: (GameType?) -> Unit,
+    onCopyCode: (RedeemCodeItem) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(16.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (distinctGames.size >= 2) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .consumeHorizontalNestedScroll()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HyperPillChip(
+                        label = "全部",
+                        selected = activeFilter == null,
+                        onClick = { onSelectFilter(null) }
+                    )
+                    distinctGames.forEach { game ->
+                        HyperPillChip(
+                            label = game.shortName,
+                            selected = activeFilter == game,
+                            onClick = { onSelectFilter(game) }
+                        )
+                    }
+                }
+            }
+
+            codes.forEachIndexed { index, item ->
+                RedeemCodeRowItem(
+                    item = item,
+                    copied = recentlyCopiedKey == item.stableKey,
+                    relativeTimeTick = relativeTimeTick,
+                    onCopy = { onCopyCode(item) }
+                )
+                if (index < codes.lastIndex) {
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RedeemCodeRowItem(
+    item: RedeemCodeItem,
+    copied: Boolean,
+    relativeTimeTick: Int,
+    onCopy: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val game = item.gameType
+    val accent = GachaColors.gameAccent(game)
+    val (expiryLabel, isUrgent) = remember(item.expiresAtMillis, item.isDateOnly, relativeTimeTick) {
+        formatRedeemExpiry(item.expiresAtMillis, item.isDateOnly)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MiniBadge(text = game.shortName, color = accent)
+                Text(
+                    text = item.code,
+                    style = MiuixTheme.textStyles.body1.copy(fontFamily = FontFamily.Monospace).tabularNumbers(),
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            val metaText = remember(item.reward, expiryLabel) {
+                if (item.reward.isNotBlank()) "${item.reward} · $expiryLabel" else expiryLabel
+            }
+            Text(
+                text = metaText,
+                style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+                color = if (isUrgent) GachaColors.NormalAmber else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .folmePress(interaction, PressStyle.Card)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (copied) GachaColors.LuckyGreen.copy(alpha = 0.16f)
+                    else accent.copy(alpha = 0.14f)
+                )
+                .clickable(interactionSource = interaction, indication = null, onClick = onCopy)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (copied) AppIcons.CheckCircle else AppIcons.ContentCopy,
+                contentDescription = if (copied) "已复制" else "复制兑换码 ${item.code}",
+                tint = if (copied) GachaColors.LuckyGreen else accent,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = if (copied) "已复制" else "复制",
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.SemiBold,
+                color = if (copied) GachaColors.LuckyGreen else accent,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactRedeemCodeCheckRow(
+    state: RedeemCodeFeedState,
+    onRefresh: () -> Unit
+) {
+    val haptics = rememberAppHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val subtitle = when {
+        state.isLoading -> "正在检查三游前瞻兑换码..."
+        !state.errorMessage.isNullOrBlank() -> "检查失败，点击重试"
+        else -> "当前暂无有效前瞻码，有新前瞻时自动置顶"
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .folmePress(interaction, PressStyle.Card)
+            .clickable(
+                enabled = !state.isLoading,
+                interactionSource = interaction,
+                indication = null
+            ) {
+                haptics.tap()
+                onRefresh()
+            },
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "前瞻兑换码",
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                Text(
+                    text = subtitle,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = if (!state.errorMessage.isNullOrBlank() && !state.isLoading) {
+                        GachaColors.NormalAmber
+                    } else {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onRefresh()
+                },
+                enabled = !state.isLoading
+            ) {
+                Icon(
+                    imageVector = AppIcons.Refresh,
+                    contentDescription = "检查前瞻兑换码",
+                    tint = if (state.isLoading) {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                    } else {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    }
+                )
+            }
+        }
+    }
+}
+
+private fun copyTextToClipboard(context: Context, label: String, text: String): Boolean {
+    return try {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            ?: return false
+        manager.setPrimaryClip(ClipData.newPlainText(label, text))
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
+
+private val REDEEM_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日")
+private val REDEEM_DATETIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日 HH:mm")
+private val BEIJING_ZONE_ID: ZoneId = ZoneId.of("Asia/Shanghai")
+
+private fun formatRedeemExpiry(
+    expiresAtMillis: Long,
+    isDateOnly: Boolean,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<String, Boolean> {
+    val remainMs = (expiresAtMillis - nowMillis).coerceAtLeast(0L)
+    val totalMinutes = remainMs / 60_000L
+    val totalHours = totalMinutes / 60L
+    val isUrgent = remainMs < 24L * 60L * 60L * 1000L
+    val label = when {
+        totalMinutes < 60L -> "剩 ${totalMinutes.coerceAtLeast(1L)} 分钟"
+        totalHours < 24L -> {
+            val mins = totalMinutes % 60L
+            if (mins > 0L) "剩 ${totalHours} 小时 ${mins} 分" else "剩 ${totalHours} 小时"
+        }
+        totalHours < 72L -> {
+            val days = totalHours / 24L
+            val hrs = totalHours % 24L
+            if (hrs > 0L) "剩 ${days} 天 ${hrs} 小时" else "剩 ${days} 天"
+        }
+        else -> {
+            val zoned = Instant.ofEpochMilli(expiresAtMillis).atZone(BEIJING_ZONE_ID)
+            val formatter = if (isDateOnly) REDEEM_DATE_FORMAT else REDEEM_DATETIME_FORMAT
+            "${zoned.format(formatter)} 截止"
+        }
+    }
+    return label to isUrgent
+}
+
 
