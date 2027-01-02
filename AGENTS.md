@@ -38,7 +38,7 @@
 - **JDK**：本地需要 JDK 17+，GitHub Actions CI 使用 Temurin JDK 21。
 - **Android SDK**：需安装 `platforms;android-37.2`、`build-tools;36.0.0`、`build-tools;37.0.0` 并接受 licenses。
 - **正式签名**：仅 Release 发版需要注入 `RELEASE_STORE_FILE`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`；本地未配置时自动回退 debug 签名（CI 设置 `REQUIRE_RELEASE_SIGNING=true`）。
-- **依赖源**：`settings.gradle.kts` 仅允许 `google()` 与 `mavenCentral()`，启用 `FAIL_ON_PROJECT_REPOS`。
+- **依赖源**：`settings.gradle.kts` 依赖仅允许 `google()` 与 `mavenCentral()`（插件源另含 `gradlePluginPortal()`），启用 `FAIL_ON_PROJECT_REPOS`。
 
 ### 常用命令
 
@@ -96,6 +96,7 @@ Windows PowerShell 快捷脚本：`.\build.ps1`（单测 + Debug APK）、`.\bui
 - **持久化标识不可更改**：即使对外品牌为 HoYo Wish，也不得修改 `namespace` / Release `applicationId`（`com.hoyogacha.app`）、数据库名（`hoyogacha.db`）或 Keystore 别名（`hoyogacha_passport_aes_key`）。
 - **类后缀**：`*Entity`、`*Dao`、`*Store`、`*RemoteClient` / `*ApiClient`、`*Repository`、`*Screen`、`*Dialog`、`*Test`。
 - **Compose 性能**：所有传入 UI 的数据类、状态切片与实体标注 `@Immutable`；优先使用 MIUIX 组件与内联 `AppIcons.kt`（不引入 `material-icons-extended`）；列表异构项补充 `contentType` 与稳定 `key`。
+- **动效、触感与数值对齐**：动效统一复用 `MotionPhysics.kt`（`AppMotionSpecs` + `rememberAnimatorDurationScale()`，系统减弱动效时回退 `snap()` / `None`）；触感复用 `AppHaptics.kt`；动态数值使用 `TextStyle.tabularNumbers()`（`tnum`）。
 - **异步与可测性**：IO 操作内部切 `withContext(Dispatchers.IO)` 并以 `Result<T>` / `sealed interface` 返回；测试用构造与辅助方法标 `internal`，存储通过 `KeyValuePrefs` 注入 Fake。
 - **游戏文案一致性**：
   - 原神：`角色 → 武器`
@@ -142,7 +143,7 @@ Windows PowerShell 快捷脚本：`.\build.ps1`（单测 + Debug APK）、`.\bui
 
 ### 更新检查与开源合规
 
-- 更新检查仅由用户手动触发，所有镜像返回的 `releaseUrl` 与 `apkDownloadUrl` 必须经 `sanitizeRepoUrl` 校验归属 `https://github.com/AnieelexZ/HoYoGacha/` 并拒绝非 HTTPS 降级。
+- 更新检查仅由用户手动触发，所有镜像返回的 `releaseUrl` 与 `apkDownloadUrl` 必须经 `sanitizeRepoUrl` 校验归属 `https://github.com/AnieelexZ/HoYoGacha/releases`（含子路径），拦截路径穿越并拒绝非 HTTPS 降级。
 - 正式发版强制校验固定签名证书 SHA-256（`55cc8b6abe41aa368ff7ceb8d4c39505d6817ab810bdd8abffc673048b930cb6`）且 `isDebuggable = false`。
 - 源码遵循 GPL-3.0，但启动图标排除在商业/再授权范围外；AGPL-3.0 运行时图标源（`StarRailRes`、`ZZZ-Plugin`）仅动态拉取，**禁止提交入库或打入 APK**。
 
@@ -157,7 +158,8 @@ Windows PowerShell 快捷脚本：`.\build.ps1`（单测 + Debug APK）、`.\bui
 5. **米游社风控与接口怪癖**：
    - 风控码为 `1034 / 5003 / 10035 / 10041`；绝区零小组件兼容 `s2_bounty_commission`；Geetest 工具头官方拼写为 `x-rpc-tool-verison`。
    - `device-fp/api/getFp` 必须校验 `data.code == 200`，不得缓存全零或失败指纹。
-   - 自动实时便笺刷新与每日 `00:05` 自动签到均受 30 分钟冷却保护，切勿移除冷却以免触发高频风控；星铁实时便笺已移除官方下线的「委托派遣」栏。
+   - 自动实时便笺刷新与每日 `00:05` 自动签到均受 30 分钟冷却保护，切勿移除冷却以免触发高频风控。
+   - 实时便笺展示约定：原神固定按 `每日委托 → 探索派遣 → 洞天财瓮 → 砺行修远`（后接周本减半）排序；星铁已移除官方下线的「委托派遣」栏。
 6. **绝区零官方开服接口分片与延迟**：`nap_gacha_record` 单次最多查 10 个版本，需分片拉取并处理 `-100` 刷新重试；官方统计约有 1 小时延迟，概览合并依赖 `(itemId, epochSecond)` 一对一匹配并叠加本地新抽。
 7. **Room Schema 与 R8 混淆**：
    - `AppDatabase` 未开启破坏性迁移，改表结构必须递增版本并编写无损 `Migration`。
