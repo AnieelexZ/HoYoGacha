@@ -261,4 +261,75 @@ class StabilityAndUxFixesTest {
         assertEquals(1, sessions.size)
         assertEquals("67890", sessions.first().aid)
     }
+
+    @Test
+    fun uigfV4Codec_downgradeExportOmitsEmptyAccountsAndNormalizes400To301OnImport() {
+        val hsrAcc = GachaAccountEntity("hkrpg", "20002", timezoneOffset = 8, lang = "zh-cn")
+        val collabOnly = listOf(
+            com.hoyogacha.app.data.local.GachaRecordEntity(
+                id = "202",
+                gameCode = "hkrpg",
+                uid = "20002",
+                gachaType = "21",
+                uigfGachaType = "21",
+                gachaId = "3401",
+                itemId = "1409",
+                time = "2026-07-15 12:00:00",
+                name = "联动角色",
+                itemType = "角色",
+                rankType = "5"
+            )
+        )
+        val downgradeResult = runCatching {
+            UigfV4Codec.exportToJson(
+                bundles = listOf(hsrAcc to collabOnly),
+                version = com.hoyogacha.app.domain.UigfExportVersion.V4_0,
+                exportTimestampSeconds = 1770000000L
+            )
+        }
+        assertTrue("Exporting collab-only HSR account as strict v4.0 should fail instead of emitting empty doc", downgradeResult.isFailure)
+
+        val genshin400Json = """
+            {
+              "info": { "version": "v4.2" },
+              "hk4e": [
+                {
+                  "uid": "100012345",
+                  "list": [
+                    { "id": "9001", "gacha_type": "400", "uigf_gacha_type": "400", "time": "2026-04-01 12:00:00", "name": "芙宁娜", "rank_type": "5" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val imported = UigfV4Codec.importFromJson(genshin400Json).getOrThrow()
+        assertEquals("301", imported.first().records.first().uigfGachaType)
+    }
+
+    @Test
+    fun cloudGameUrlExtractor_rejectsLookalikeDomainAfterDotCom() {
+        val evil = "https://webstatic.mihoyo.com.evil.com/hk4e/event/e20190909gacha/index.html?authkey=abc123&game_biz=hk4e_cn"
+        assertEquals(null, com.hoyogacha.app.data.remote.CloudGameUrlExtractor.extractValidGachaUrl(evil))
+    }
+
+    @Test
+    fun gachaStatisticsCalculator_parseTimeSupportsTenCharDateFallback() {
+        val fullSec = com.hoyogacha.app.domain.GachaStatisticsCalculator.parseTimeToEpochSecUtc8("2026-05-01 00:00:00")
+        val dateOnlySec = com.hoyogacha.app.domain.GachaStatisticsCalculator.parseTimeToEpochSecUtc8("2026-05-01")
+        assertTrue(fullSec != null && fullSec > 0L)
+        assertEquals(fullSec, dateOnlySec)
+    }
+
+    @Test
+    fun systemNavigationMode_miuiThreeButtonLandscapeStaysDocked() {
+        // Simulates MIUI classic 3-button mode in landscape where bottom inset is 0 but side nav bar inset is 48dp
+        val useFloating = com.hoyogacha.app.ui.resolveUseFloatingNavigationBar(
+            aospNavMode = com.hoyogacha.app.ui.NAV_BAR_MODE_GESTURAL,
+            miuiForceFsg = 0,
+            resourceNavBarMode = null,
+            hasSideGestureInsets = false,
+            navBarBottomDp = 48f
+        )
+        assertFalse(useFloating)
+    }
 }

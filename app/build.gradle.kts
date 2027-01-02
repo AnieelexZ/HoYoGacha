@@ -19,10 +19,25 @@ android {
         applicationId = "com.hoyogacha.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 227
-        versionName = "2.3.0-rc1"
+        versionCode = 228
+        versionName = "2.3.0-rc2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    androidResources {
+        localeFilters += listOf("zh")
+    }
+
+    packaging {
+        resources {
+            excludes += listOf(
+                "DebugProbesKt.bin",
+                "META-INF/*.version",
+                "META-INF/{AL2.0,LGPL2.1}",
+                "kotlin-tooling-metadata.json"
+            )
+        }
     }
 
     val requireReleaseSigning = System.getenv("REQUIRE_RELEASE_SIGNING")
@@ -122,7 +137,6 @@ afterEvaluate {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)

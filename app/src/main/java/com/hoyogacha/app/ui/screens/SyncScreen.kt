@@ -913,6 +913,13 @@ private fun PassportSessionCard(
                     )
                 }
 
+                if (isRefreshingRoles) {
+                    Text(
+                        text = "刷新中...",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
                 IconButton(
                     onClick = {
                         haptics.tap()
@@ -923,7 +930,11 @@ private fun PassportSessionCard(
                     Icon(
                         imageVector = AppIcons.Refresh,
                         contentDescription = "刷新绑定角色",
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        tint = if (isRefreshingRoles || isSyncing) {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        }
                     )
                 }
                 IconButton(

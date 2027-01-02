@@ -303,7 +303,8 @@ class CheckInRemoteClient(
         index: Int
     ): String {
         if (index < 0) return ""
-        val cacheKey = "${session.region.code}_${endpoint.actId}"
+        val monthKey = com.hoyogacha.app.data.local.CheckInCacheStore.todayBeijingDateKey().take(7)
+        val cacheKey = "${monthKey}_${session.region.code}_${endpoint.actId}"
         val awards = monthlyAwardsCache[cacheKey] ?: run {
             val fetched = runCatching {
                 val url = "${endpoint.baseUrl}/home?lang=zh-cn&act_id=${URLEncoder.encode(endpoint.actId, StandardCharsets.UTF_8.name())}"

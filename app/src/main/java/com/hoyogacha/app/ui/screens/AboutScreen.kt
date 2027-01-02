@@ -61,6 +61,7 @@ fun AboutScreen(
     onRefreshIconCatalog: () -> Unit,
     onLoadDemoData: () -> Unit,
     onCheckForUpdate: () -> Unit,
+    onForceCheckForUpdate: () -> Unit = onCheckForUpdate,
     onOpenUpdateDialog: () -> Unit,
     onDismissUpdateDialog: () -> Unit,
     onNotifyMessage: (String) -> Unit,
@@ -88,7 +89,7 @@ fun AboutScreen(
         state = listState,
         modifier = modifier
             .fillMaxSize()
-                     .scrollBoundaryHaptics(
+            .scrollBoundaryHaptics(
                 headerOffset = scrollBehavior?.let { { it.state.heightOffset } }
             ) { haptics.boundary() }
             .then(
@@ -98,7 +99,6 @@ fun AboutScreen(
                     Modifier
                 }
             )
-
             .overScrollVertical(),
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding() + 10.dp,
@@ -328,12 +328,23 @@ fun AboutScreen(
                         onClick = {
                             haptics.tap()
                             onDismissUpdateDialog()
+                            onForceCheckForUpdate()
                         },
                         role = GlassDialogButtonRole.Normal,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("暂不更新")
+                        Text("重新检查")
                     }
+                }
+                GlassDialogButton(
+                    onClick = {
+                        haptics.tap()
+                        onDismissUpdateDialog()
+                    },
+                    role = GlassDialogButtonRole.Normal,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("暂不更新")
                 }
             }
         }

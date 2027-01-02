@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.hoyogacha.app.BuildConfig
 import com.hoyogacha.app.data.local.BoundGameRole
+import com.hoyogacha.app.data.local.CachedSignedItem
 import com.hoyogacha.app.data.local.CheckInCacheStore
 import com.hoyogacha.app.data.local.DailyNoteCacheStore
 import com.hoyogacha.app.data.local.GachaAccountEntity
@@ -72,6 +73,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Immutable
 data class RecordsFilterState(
@@ -162,14 +164,22 @@ class MainViewModel(
     private val iconRepository: ItemIconRepository,
     private val userPreferencesStore: UserPreferencesStore,
     private val passportSessionStore: PassportSessionStore,
-    private val passportRemoteClient: PassportRemoteClient,
-    private val zzzOfficialGachaRemoteClient: ZzzOfficialGachaRemoteClient,
-    private val dailyNoteRemoteClient: DailyNoteRemoteClient,
-    private val dailyNoteCacheStore: DailyNoteCacheStore,
-    private val checkInCacheStore: CheckInCacheStore,
-    private val checkInRemoteClient: CheckInRemoteClient,
-    private val appUpdateChecker: AppUpdateChecker
+    passportRemoteClientProvider: () -> PassportRemoteClient,
+    zzzOfficialGachaRemoteClientProvider: () -> ZzzOfficialGachaRemoteClient,
+    dailyNoteRemoteClientProvider: () -> DailyNoteRemoteClient,
+    dailyNoteCacheStoreProvider: () -> DailyNoteCacheStore,
+    checkInCacheStoreProvider: () -> CheckInCacheStore,
+    checkInRemoteClientProvider: () -> CheckInRemoteClient,
+    appUpdateCheckerProvider: () -> AppUpdateChecker
 ) : ViewModel() {
+
+    private val passportRemoteClient: PassportRemoteClient by lazy(passportRemoteClientProvider)
+    private val zzzOfficialGachaRemoteClient: ZzzOfficialGachaRemoteClient by lazy(zzzOfficialGachaRemoteClientProvider)
+    private val dailyNoteRemoteClient: DailyNoteRemoteClient by lazy(dailyNoteRemoteClientProvider)
+    private val dailyNoteCacheStore: DailyNoteCacheStore by lazy(dailyNoteCacheStoreProvider)
+    private val checkInCacheStore: CheckInCacheStore by lazy(checkInCacheStoreProvider)
+    private val checkInRemoteClient: CheckInRemoteClient by lazy(checkInRemoteClientProvider)
+    private val appUpdateChecker: AppUpdateChecker by lazy(appUpdateCheckerProvider)
 
     private data class CheckInTarget(
         val session: SavedPassportSession,
@@ -228,15 +238,19 @@ class MainViewModel(
 
     private val geetestLock = Any()
     private val dailyNoteBatchLock = Any()
+    private val checkInInfoQueryLock = Any()
+    private val autoCheckInLock = Any()
+    private val isLoadingDemoData = AtomicBoolean(false)
 
     private var syncJob: Job? = null
     private var qrPollJob: Job? = null
     private var dailyNoteBatchJob: Job? = null
     private var checkInJob: Job? = null
+    private var autoCheckInJob: Job? = null
     private var activeGeetestFlow: PendingGeetestFlow? = null
 
-    @Volatile
-    private var lastCheckInInfoQueryDateKey: String = ""
+    private var queriedCheckInKeysDate: String = ""
+    private val queriedCheckInKeys = HashSet<String>()
 
     @Volatile
     private var dailyNoteCacheHydrated = false
@@ -300,6 +314,8 @@ class MainViewModel(
             delay(1500L)
             iconRepository.ensureLoaded(forceRefresh = false)
         }
+        // Silent daily auto check-in after 00:05 Beijing time, deferred well past cold-start settling
+        triggerAutoDailyCheckInIfEligible(initialDelayMillis = 2500L)
     }
 
     fun markRecordsTabVisited(game: GameType) {
@@ -580,9 +596,15 @@ class MainViewModel(
         )
     }
 
+    private val urlPreviewFlow: Flow<Pair<String, Result<ParsedGachaUrl>?>> = urlInputFlow
+        .map { input ->
+            input to if (input.isBlank()) null else GachaUrlParser.parse(input)
+        }
+        .flowOn(Dispatchers.Default)
+
     @Suppress("UNCHECKED_CAST")
     private val syncAndMetaFlow = combine(
-        urlInputFlow,
+        urlPreviewFlow,
         fullSyncModeFlow,
         isSyncingFlow,
         isImportingFlow,
@@ -593,7 +615,7 @@ class MainViewModel(
         appUpdateStateFlow,
         showUpdateDialogFlow
     ) { values ->
-        val urlInput = values[0] as String
+        val (urlInput, previewResult) = values[0] as Pair<String, Result<ParsedGachaUrl>?>
         val fullSync = values[1] as Boolean
         val isSyncing = values[2] as Boolean
         val isImporting = values[3] as Boolean
@@ -603,7 +625,6 @@ class MainViewModel(
         val refreshingIcons = values[7] as Boolean
         val appUpdateState = values[8] as AppUpdateState
         val showUpdateDialog = values[9] as Boolean
-        val previewResult = if (urlInput.isBlank()) null else GachaUrlParser.parse(urlInput)
         SyncMetaBundle(
             urlInput = urlInput,
             parsedPreview = previewResult?.getOrNull(),
@@ -840,6 +861,9 @@ class MainViewModel(
         }
     }
 
+    private fun latestSessionOrNull(sessionKey: String): SavedPassportSession? =
+        passportSessionStore.sessions.value.firstOrNull { it.sessionKey == sessionKey }
+
     fun removeBoundRole(sessionKey: String, role: BoundGameRole) {
         viewModelScope.launch(Dispatchers.IO) {
             passportSessionStore.removeRoleFromSession(sessionKey, role.roleKey)
@@ -848,8 +872,9 @@ class MainViewModel(
                     dailyNotesByKeyFlow.update { it - noteKey }
                     dailyNoteCacheStore.removeKey(noteKey)
                     val checkInKey = gameCheckInKey(sessionKey, role.roleKey)
-                    synchronized(checkInStatesByKeyFlow) {
-                        checkInStatesByKeyFlow.value = checkInStatesByKeyFlow.value - checkInKey
+                    checkInStatesByKeyFlow.update { it - checkInKey }
+                    synchronized(checkInInfoQueryLock) {
+                        queriedCheckInKeys.remove(checkInKey)
                     }
                     checkInCacheStore.removeKey(checkInKey)
                     _events.tryEmit(
@@ -864,6 +889,7 @@ class MainViewModel(
 
     fun removePassportSession(sessionKey: String) {
         clearGeetestFlowForSession(sessionKey)
+        cancelAutoCheckInJob()
         synchronized(dailyNoteBatchLock) {
             dailyNoteBatchJob?.cancel()
             dailyNoteBatchJob = null
@@ -876,10 +902,14 @@ class MainViewModel(
             passportSessionStore.removeSession(sessionKey)
                 .onSuccess {
                     val prefix = "$sessionKey::"
+                    val matchesCheckInPrefix: (String) -> Boolean = { key ->
+                        key.startsWith(prefix) || key.contains("::$prefix")
+                    }
                     dailyNotesByKeyFlow.update { map -> map.filterKeys { !it.startsWith(prefix) } }
                     dailyNoteCacheStore.removeBySessionPrefix(prefix)
-                    synchronized(checkInStatesByKeyFlow) {
-                        checkInStatesByKeyFlow.value = checkInStatesByKeyFlow.value.filterKeys { !it.contains(prefix) }
+                    checkInStatesByKeyFlow.update { map -> map.filterKeys { !matchesCheckInPrefix(it) } }
+                    synchronized(checkInInfoQueryLock) {
+                        queriedCheckInKeys.removeAll(matchesCheckInPrefix)
                     }
                     checkInCacheStore.removeBySessionPrefix(prefix)
                     _events.tryEmit(UiEvent.ShowMessage("已退出并清除该通行证的本地加密凭证"))
@@ -891,7 +921,7 @@ class MainViewModel(
     }
 
     // =========================================================================
-    // 每日签到（游戏福利签到，点击刷新自动签到）
+    // 每日签到（游戏福利签到，支持北京时间 00:05 后静默自动签到与手动签到）
     // =========================================================================
 
     private sealed interface SingleCheckInResult {
@@ -905,20 +935,51 @@ class MainViewModel(
         key: String,
         transform: (CheckInRecordState?) -> CheckInRecordState
     ) {
-        synchronized(checkInStatesByKeyFlow) {
-            val current = checkInStatesByKeyFlow.value
-            val updated = transform(current[key])
-            checkInStatesByKeyFlow.value = current + (key to updated)
+        checkInStatesByKeyFlow.update { current ->
+            current + (key to transform(current[key]))
+        }
+    }
+
+    private fun recordCheckInSigned(
+        key: String,
+        gameType: GameType,
+        todayKey: String,
+        totalSignDays: Int,
+        awardText: String
+    ) {
+        checkInCacheStore.markSigned(
+            key = key,
+            todayKey = todayKey,
+            totalSignDays = totalSignDays,
+            awardText = awardText
+        )
+        updateCheckInState(key) {
+            CheckInRecordState(
+                key = key,
+                gameType = gameType,
+                status = CheckInStatus.SIGNED,
+                isRunning = false,
+                totalSignDays = totalSignDays,
+                todayAwardText = awardText,
+                dateKey = todayKey
+            )
+        }
+    }
+
+    private fun cancelAutoCheckInJob() {
+        synchronized(autoCheckInLock) {
+            autoCheckInJob?.cancel()
+            autoCheckInJob = null
         }
     }
 
     private fun hydrateTodayCheckInCache(
         sessions: List<SavedPassportSession>,
         todayKey: String,
-        cachedSigned: Map<String, com.hoyogacha.app.data.local.CachedSignedItem>
+        cachedSigned: Map<String, CachedSignedItem>
     ) {
-        synchronized(checkInStatesByKeyFlow) {
-            val merged = LinkedHashMap(checkInStatesByKeyFlow.value)
+        checkInStatesByKeyFlow.update { current ->
+            val merged = LinkedHashMap(current)
             merged.entries.removeAll { (_, state) ->
                 state.dateKey.isNotBlank() && state.dateKey != todayKey
             }
@@ -938,7 +999,166 @@ class MainViewModel(
                     }
                 }
             }
-            checkInStatesByKeyFlow.value = merged
+            merged
+        }
+    }
+
+    /**
+     * Silently runs daily game-benefit check-in for unsigned bound roles once Beijing time (UTC+8)
+     * reaches 00:05. Deferred off the cold-start critical path and skips interactive CAPTCHA dialogs
+     * (marking challenged roles NEED_VERIFY for manual handling in the Profile tab).
+     */
+    fun triggerAutoDailyCheckInIfEligible(initialDelayMillis: Long = 0L) {
+        if (initialDelayMillis <= 0L && !CheckInCacheStore.isAfterDailyAutoCheckInWindow()) return
+        if (isCheckingInAllFlow.value || checkInJob?.isActive == true) return
+        lateinit var currentJob: Job
+        currentJob = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            try {
+                if (initialDelayMillis > 0L) {
+                    delay(initialDelayMillis)
+                }
+                val now = System.currentTimeMillis()
+                if (!CheckInCacheStore.isAfterDailyAutoCheckInWindow(now)) return@launch
+                if (isCheckingInAllFlow.value || checkInJob?.isActive == true) return@launch
+
+                passportSessionStore.ensureLoaded()
+                val sessions = passportSessionStore.sessions.value
+                val allRoles = sessions.flatMap { session ->
+                    session.boundRoles.map { role -> CheckInTarget(session, role) }
+                }
+                if (allRoles.isEmpty()) return@launch
+
+                val todayKey = CheckInCacheStore.todayBeijingDateKey(now)
+                val cachedSigned = checkInCacheStore.loadTodaySignedMap(todayKey)
+                hydrateTodayCheckInCache(sessions, todayKey, cachedSigned)
+
+                val states = checkInStatesByKeyFlow.value
+                val eligibleTargets = allRoles.filter { target ->
+                    val key = gameCheckInKey(target.session.sessionKey, target.role.roleKey)
+                    val state = states[key]
+                    if (state?.isRunning == true) return@filter false
+                    if (state?.status == CheckInStatus.SIGNED && state.dateKey == todayKey) {
+                        return@filter false
+                    }
+                    checkInCacheStore.shouldAutoCheckInRole(
+                        key = key,
+                        todayKey = todayKey,
+                        nowMillis = now
+                    )
+                }
+                if (eligibleTargets.isEmpty()) return@launch
+
+                checkInCacheStore.recordAutoCheckInAttempt(
+                    keys = eligibleTargets.map { gameCheckInKey(it.session.sessionKey, it.role.roleKey) },
+                    todayKey = todayKey,
+                    nowMillis = now
+                )
+
+                var signedCount = 0
+                var lastSignedSummary = ""
+                eligibleTargets.forEachIndexed { index, target ->
+                    if (!isActive || isCheckingInAllFlow.value || checkInJob?.isActive == true) {
+                        return@launch
+                    }
+                    val latest = latestSessionOrNull(target.session.sessionKey) ?: return@forEachIndexed
+                    val key = gameCheckInKey(latest.sessionKey, target.role.roleKey)
+                    val outcome = checkInRemoteClient.performGameBenefitSign(
+                        session = latest,
+                        role = target.role,
+                        proof = null
+                    )
+                    when (outcome) {
+                        is GameSignOutcome.Signed -> {
+                            outcome.updatedSession?.let { persistSessionUpdateIfActive(it) }
+                            recordCheckInSigned(
+                                key = key,
+                                gameType = target.role.gameType,
+                                todayKey = todayKey,
+                                totalSignDays = outcome.totalSignDays,
+                                awardText = outcome.awardText
+                            )
+                            signedCount += 1
+                            val label = "${target.role.gameType.shortName} · ${target.role.displayName}"
+                            lastSignedSummary = if (outcome.awardText.isNotBlank()) {
+                                "$label（${outcome.awardText}）"
+                            } else {
+                                label
+                            }
+                        }
+
+                        is GameSignOutcome.AlreadySigned -> {
+                            outcome.updatedSession?.let { persistSessionUpdateIfActive(it) }
+                            recordCheckInSigned(
+                                key = key,
+                                gameType = target.role.gameType,
+                                todayKey = todayKey,
+                                totalSignDays = outcome.totalSignDays,
+                                awardText = outcome.awardText
+                            )
+                        }
+
+                        is GameSignOutcome.NeedGeetest -> {
+                            outcome.updatedSession?.let { persistSessionUpdateIfActive(it) }
+                            updateCheckInState(key) { prev ->
+                                (prev ?: CheckInRecordState(
+                                    key = key,
+                                    gameType = target.role.gameType
+                                )).copy(
+                                    status = CheckInStatus.NEED_VERIFY,
+                                    isRunning = false,
+                                    message = "自动签到触发人机验证，请前往「我的」手动验证",
+                                    dateKey = todayKey
+                                )
+                            }
+                        }
+
+                        is GameSignOutcome.Failed -> {
+                            updateCheckInState(key) { prev ->
+                                (prev ?: CheckInRecordState(
+                                    key = key,
+                                    gameType = target.role.gameType
+                                )).copy(
+                                    status = CheckInStatus.ERROR,
+                                    isRunning = false,
+                                    message = outcome.message,
+                                    dateKey = todayKey
+                                )
+                            }
+                        }
+                    }
+                    if (index < eligibleTargets.lastIndex) {
+                        delay(400L)
+                    }
+                }
+
+                if (signedCount > 0) {
+                    val toast = if (signedCount == 1 && lastSignedSummary.isNotBlank()) {
+                        "每日签到成功：$lastSignedSummary"
+                    } else {
+                        "每日签到成功：已自动完成 $signedCount 个角色福利签到"
+                    }
+                    _events.tryEmit(UiEvent.ShowMessage(toast))
+                }
+            } finally {
+                synchronized(autoCheckInLock) {
+                    if (autoCheckInJob === currentJob) {
+                        autoCheckInJob = null
+                    }
+                }
+            }
+        }
+        val started = synchronized(autoCheckInLock) {
+            if (autoCheckInJob?.isActive == true) {
+                false
+            } else {
+                autoCheckInJob = currentJob
+                true
+            }
+        }
+        if (started) {
+            currentJob.start()
+        } else {
+            currentJob.cancel()
         }
     }
 
@@ -952,49 +1172,53 @@ class MainViewModel(
             val cachedSigned = checkInCacheStore.loadTodaySignedMap(todayKey)
             hydrateTodayCheckInCache(sessions, todayKey, cachedSigned)
 
-            if (lastCheckInInfoQueryDateKey == todayKey) return@launch
-            lastCheckInInfoQueryDateKey = todayKey
-            delay(400L)
-
-            val targets = sessions.flatMap { session ->
+            val allTargets = sessions.flatMap { session ->
                 session.boundRoles.map { role -> session to role }
             }
-            targets.forEachIndexed { index, (session, role) ->
+            val pendingTargets = synchronized(checkInInfoQueryLock) {
+                if (queriedCheckInKeysDate != todayKey) {
+                    queriedCheckInKeysDate = todayKey
+                    queriedCheckInKeys.clear()
+                }
+                allTargets.filter { (session, role) ->
+                    val key = gameCheckInKey(session.sessionKey, role.roleKey)
+                    val current = checkInStatesByKeyFlow.value[key]
+                    key !in cachedSigned &&
+                        key !in queriedCheckInKeys &&
+                        current?.isRunning != true &&
+                        !(current?.status == CheckInStatus.SIGNED && current.dateKey == todayKey)
+                }
+            }
+            if (pendingTargets.isEmpty()) return@launch
+            delay(400L)
+
+            pendingTargets.forEachIndexed { index, (session, role) ->
                 if (!isActive) return@launch
                 val key = gameCheckInKey(session.sessionKey, role.roleKey)
                 val current = checkInStatesByKeyFlow.value[key]
-                if (key in cachedSigned ||
-                    current?.isRunning == true ||
+                if (current?.isRunning == true ||
                     (current?.status == CheckInStatus.SIGNED && current.dateKey == todayKey)
                 ) {
                     return@forEachIndexed
                 }
-                val latestSession = passportSessionStore.sessions.value
-                    .firstOrNull { it.sessionKey == session.sessionKey } ?: return@forEachIndexed
+                val latestSession = latestSessionOrNull(session.sessionKey) ?: return@forEachIndexed
                 checkInRemoteClient.fetchGameSignInfo(latestSession, role).onSuccess { info ->
-                    val updatedSession = info.updatedSession
-                    if (updatedSession != null) {
-                        persistSessionUpdateIfActive(updatedSession)
+                    synchronized(checkInInfoQueryLock) {
+                        if (queriedCheckInKeysDate == todayKey) {
+                            queriedCheckInKeys.add(key)
+                        }
                     }
+                    info.updatedSession?.let { persistSessionUpdateIfActive(it) }
                     val existing = checkInStatesByKeyFlow.value[key]
                     if (existing?.isRunning == true) return@onSuccess
                     if (info.isSigned) {
-                        checkInCacheStore.markSigned(
+                        recordCheckInSigned(
                             key = key,
+                            gameType = role.gameType,
                             todayKey = todayKey,
                             totalSignDays = info.totalSignDays,
                             awardText = info.todayAwardText
                         )
-                        updateCheckInState(key) {
-                            CheckInRecordState(
-                                key = key,
-                                gameType = role.gameType,
-                                status = CheckInStatus.SIGNED,
-                                totalSignDays = info.totalSignDays,
-                                todayAwardText = info.todayAwardText,
-                                dateKey = todayKey
-                            )
-                        }
                     } else {
                         updateCheckInState(key) {
                             CheckInRecordState(
@@ -1008,7 +1232,7 @@ class MainViewModel(
                         }
                     }
                 }
-                if (index < targets.lastIndex) {
+                if (index < pendingTargets.lastIndex) {
                     delay(200L)
                 }
             }
@@ -1017,6 +1241,7 @@ class MainViewModel(
 
     fun runAllCheckIns() {
         if (isCheckingInAllFlow.value || checkInJob?.isActive == true) return
+        cancelAutoCheckInJob()
         checkInJob = viewModelScope.launch(Dispatchers.IO) {
             passportSessionStore.ensureLoaded()
             val sessions = passportSessionStore.sessions.value
@@ -1058,28 +1283,19 @@ class MainViewModel(
                 try {
                     missingInfoTargets.forEachIndexed { index, target ->
                         if (!isActive) return@launch
-                        val latestSession = passportSessionStore.sessions.value
-                            .firstOrNull { it.sessionKey == target.session.sessionKey } ?: return@forEachIndexed
+                        val latestSession = latestSessionOrNull(target.session.sessionKey)
+                            ?: return@forEachIndexed
                         val key = gameCheckInKey(latestSession.sessionKey, target.role.roleKey)
                         checkInRemoteClient.fetchGameSignInfo(latestSession, target.role).onSuccess { info ->
                             info.updatedSession?.let { persistSessionUpdateIfActive(it) }
                             if (info.isSigned) {
-                                checkInCacheStore.markSigned(
+                                recordCheckInSigned(
                                     key = key,
+                                    gameType = target.role.gameType,
                                     todayKey = todayKey,
                                     totalSignDays = info.totalSignDays,
                                     awardText = info.todayAwardText
                                 )
-                                updateCheckInState(key) {
-                                    CheckInRecordState(
-                                        key = key,
-                                        gameType = target.role.gameType,
-                                        status = CheckInStatus.SIGNED,
-                                        totalSignDays = info.totalSignDays,
-                                        todayAwardText = info.todayAwardText,
-                                        dateKey = todayKey
-                                    )
-                                }
                             }
                         }
                         if (index < missingInfoTargets.lastIndex) {
@@ -1096,8 +1312,8 @@ class MainViewModel(
 
     fun runSingleGameBenefitSign(session: SavedPassportSession, role: BoundGameRole) {
         if (isCheckingInAllFlow.value || checkInJob?.isActive == true) return
-        val latestSession = passportSessionStore.sessions.value
-            .firstOrNull { it.sessionKey == session.sessionKey } ?: return
+        cancelAutoCheckInJob()
+        val latestSession = latestSessionOrNull(session.sessionKey) ?: return
         processCheckInQueue(
             queue = listOf(CheckInTarget(latestSession, role)),
             firstProof = null
@@ -1128,9 +1344,7 @@ class MainViewModel(
             for (index in queue.indices) {
                 if (!kotlin.coroutines.coroutineContext.isActive) break
                 val rawTarget = queue[index]
-                val latest = passportSessionStore.sessions.value
-                    .firstOrNull { it.sessionKey == rawTarget.session.sessionKey }
-                    ?: continue
+                val latest = latestSessionOrNull(rawTarget.session.sessionKey) ?: continue
                 val target = rawTarget.copy(session = latest)
                 val proofForItem = if (index == 0) firstProof else null
                 when (val result = executeSingleCheckIn(target, proofForItem)) {
@@ -1227,23 +1441,13 @@ class MainViewModel(
         return when (outcome) {
             is GameSignOutcome.Signed -> {
                 outcome.updatedSession?.let { persistSessionUpdateIfActive(it) }
-                checkInCacheStore.markSigned(
+                recordCheckInSigned(
                     key = key,
+                    gameType = target.role.gameType,
                     todayKey = todayKey,
                     totalSignDays = outcome.totalSignDays,
                     awardText = outcome.awardText
                 )
-                updateCheckInState(key) {
-                    CheckInRecordState(
-                        key = key,
-                        gameType = target.role.gameType,
-                        status = CheckInStatus.SIGNED,
-                        isRunning = false,
-                        totalSignDays = outcome.totalSignDays,
-                        todayAwardText = outcome.awardText,
-                        dateKey = todayKey
-                    )
-                }
                 val label = "${target.role.gameType.shortName} · ${target.role.displayName}"
                 val summary = if (outcome.awardText.isNotBlank()) {
                     "$label 签到成功（${outcome.awardText}）"
@@ -1255,23 +1459,13 @@ class MainViewModel(
 
             is GameSignOutcome.AlreadySigned -> {
                 outcome.updatedSession?.let { persistSessionUpdateIfActive(it) }
-                checkInCacheStore.markSigned(
+                recordCheckInSigned(
                     key = key,
+                    gameType = target.role.gameType,
                     todayKey = todayKey,
                     totalSignDays = outcome.totalSignDays,
                     awardText = outcome.awardText
                 )
-                updateCheckInState(key) {
-                    CheckInRecordState(
-                        key = key,
-                        gameType = target.role.gameType,
-                        status = CheckInStatus.SIGNED,
-                        isRunning = false,
-                        totalSignDays = outcome.totalSignDays,
-                        todayAwardText = outcome.awardText,
-                        dateKey = todayKey
-                    )
-                }
                 SingleCheckInResult.AlreadySigned(
                     "${target.role.gameType.shortName} · ${target.role.displayName} 今日已签到"
                 )
@@ -1328,8 +1522,7 @@ class MainViewModel(
                 val pausedDailyNote = flow.paused
                 val remainingBatch = flow.remainingQueue
                 viewModelScope.launch(Dispatchers.IO) {
-                    val latestSession = passportSessionStore.sessions.value
-                        .firstOrNull { it.sessionKey == pausedDailyNote.session.sessionKey }
+                    val latestSession = latestSessionOrNull(pausedDailyNote.session.sessionKey)
                         ?: return@launch
                     fetchDailyNoteInternal(
                         session = latestSession,
@@ -1392,14 +1585,15 @@ class MainViewModel(
     // 正式版更新检查（仅手动触发）
     // =========================================================================
 
-    fun checkForFormalUpdate() {
+    fun checkForFormalUpdate(forceRefresh: Boolean = false) {
         if (appUpdateStateFlow.value is AppUpdateState.Checking) return
         appUpdateStateFlow.value = AppUpdateState.Checking
         viewModelScope.launch(Dispatchers.IO) {
             when (
                 val result = appUpdateChecker.checkLatestFormalRelease(
                     currentVersion = BuildConfig.VERSION_NAME,
-                    currentVersionCode = BuildConfig.VERSION_CODE
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    forceRefresh = forceRefresh
                 )
             ) {
                 is AppUpdateState.UpdateAvailable -> {
@@ -2204,20 +2398,30 @@ class MainViewModel(
     }
 
     fun deleteAccount(game: GameType, uid: String) {
+        if (isSyncingFlow.value) {
+            _events.tryEmit(UiEvent.ShowMessage("同步进行中，请等待同步完成或取消后再删除账号"))
+            return
+        }
         viewModelScope.launch {
             repository.deleteAccount(game, uid)
             if (selectedUidByGameFlow.value[game] == uid) {
                 selectedUidByGameFlow.value = selectedUidByGameFlow.value - game
                 userPreferencesStore.saveSelectedUid(game, null)
             }
+            updateFilterForGame(game) { RecordsFilterState() }
             _events.tryEmit(UiEvent.ShowMessage("已删除 ${game.shortName} UID $uid 及其抽卡记录"))
         }
     }
 
     fun loadDemoData() {
+        if (!isLoadingDemoData.compareAndSet(false, true)) return
         viewModelScope.launch {
-            repository.loadDemoData()
-            _events.tryEmit(UiEvent.ShowMessage("已为暂无真实账号的游戏加载演示数据"))
+            try {
+                repository.loadDemoData()
+                _events.tryEmit(UiEvent.ShowMessage("已为暂无真实账号的游戏加载演示数据"))
+            } finally {
+                isLoadingDemoData.set(false)
+            }
         }
     }
 
@@ -2263,13 +2467,13 @@ class MainViewModel(
         private val iconRepository: ItemIconRepository,
         private val userPreferencesStore: UserPreferencesStore,
         private val passportSessionStore: PassportSessionStore,
-        private val passportRemoteClient: PassportRemoteClient,
-        private val zzzOfficialGachaRemoteClient: ZzzOfficialGachaRemoteClient,
-        private val dailyNoteRemoteClient: DailyNoteRemoteClient,
-        private val dailyNoteCacheStore: DailyNoteCacheStore,
-        private val checkInCacheStore: CheckInCacheStore,
-        private val checkInRemoteClient: CheckInRemoteClient,
-        private val appUpdateChecker: AppUpdateChecker
+        private val passportRemoteClientProvider: () -> PassportRemoteClient,
+        private val zzzOfficialGachaRemoteClientProvider: () -> ZzzOfficialGachaRemoteClient,
+        private val dailyNoteRemoteClientProvider: () -> DailyNoteRemoteClient,
+        private val dailyNoteCacheStoreProvider: () -> DailyNoteCacheStore,
+        private val checkInCacheStoreProvider: () -> CheckInCacheStore,
+        private val checkInRemoteClientProvider: () -> CheckInRemoteClient,
+        private val appUpdateCheckerProvider: () -> AppUpdateChecker
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -2278,13 +2482,13 @@ class MainViewModel(
                 iconRepository = iconRepository,
                 userPreferencesStore = userPreferencesStore,
                 passportSessionStore = passportSessionStore,
-                passportRemoteClient = passportRemoteClient,
-                zzzOfficialGachaRemoteClient = zzzOfficialGachaRemoteClient,
-                dailyNoteRemoteClient = dailyNoteRemoteClient,
-                dailyNoteCacheStore = dailyNoteCacheStore,
-                checkInCacheStore = checkInCacheStore,
-                checkInRemoteClient = checkInRemoteClient,
-                appUpdateChecker = appUpdateChecker
+                passportRemoteClientProvider = passportRemoteClientProvider,
+                zzzOfficialGachaRemoteClientProvider = zzzOfficialGachaRemoteClientProvider,
+                dailyNoteRemoteClientProvider = dailyNoteRemoteClientProvider,
+                dailyNoteCacheStoreProvider = dailyNoteCacheStoreProvider,
+                checkInCacheStoreProvider = checkInCacheStoreProvider,
+                checkInRemoteClientProvider = checkInRemoteClientProvider,
+                appUpdateCheckerProvider = appUpdateCheckerProvider
             ) as T
         }
     }

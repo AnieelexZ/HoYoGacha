@@ -119,4 +119,62 @@ class CheckInTest {
         val failedOutcome = CheckInRemoteClient.parseGameSignResponse(missingChallengeJson)
         assertTrue(failedOutcome is GameSignOutcome.Failed)
     }
+
+    @Test
+    fun checkInCacheStore_autoWindowRequires0005BeijingTime() {
+        // 00:00:00 CST == previous day 16:00:00Z
+        val cst0000 = Instant.parse("2026-12-29T16:00:00Z").toEpochMilli()
+        val cst000459 = Instant.parse("2026-12-29T16:04:59Z").toEpochMilli()
+        val cst000500 = Instant.parse("2026-12-29T16:05:00Z").toEpochMilli()
+        val cst083000 = Instant.parse("2026-12-30T00:30:00Z").toEpochMilli()
+        val cst235959 = Instant.parse("2026-12-30T15:59:59Z").toEpochMilli()
+
+        org.junit.Assert.assertFalse(CheckInCacheStore.isAfterDailyAutoCheckInWindow(cst0000))
+        org.junit.Assert.assertFalse(CheckInCacheStore.isAfterDailyAutoCheckInWindow(cst000459))
+        assertTrue(CheckInCacheStore.isAfterDailyAutoCheckInWindow(cst000500))
+        assertTrue(CheckInCacheStore.isAfterDailyAutoCheckInWindow(cst083000))
+        assertTrue(CheckInCacheStore.isAfterDailyAutoCheckInWindow(cst235959))
+    }
+
+    @Test
+    fun checkInCacheStore_shouldAutoCheckInRespectsWindowSignedCooldownAndPrefixRemoval() {
+        val backing = InMemoryKeyValuePrefs()
+        val store = CheckInCacheStore(backing)
+        val roleA = "game::cn_1::hk4e_cn_1001"
+        val roleB = "game::cn_10::hk4e_cn_2002"
+
+        val before0005 = Instant.parse("2026-12-29T16:04:00Z").toEpochMilli()
+        val at0005 = Instant.parse("2026-12-29T16:05:00Z").toEpochMilli()
+        val day1Key = CheckInCacheStore.todayBeijingDateKey(at0005)
+        assertEquals("2026-12-30", day1Key)
+
+        // Blocked before 00:05 Beijing time
+        org.junit.Assert.assertFalse(store.shouldAutoCheckInRole(roleA, day1Key, before0005))
+        // Eligible at 00:05 Beijing time
+        assertTrue(store.shouldAutoCheckInRole(roleA, day1Key, at0005))
+
+        // After recording an auto attempt, blocked within 30 min cooldown
+        store.recordAutoCheckInAttempt(listOf(roleA, roleB), day1Key, at0005)
+        val after10Min = at0005 + 10L * 60L * 1000L
+        val after31Min = at0005 + 31L * 60L * 1000L
+        org.junit.Assert.assertFalse(store.shouldAutoCheckInRole(roleA, day1Key, after10Min))
+        assertTrue(store.shouldAutoCheckInRole(roleA, day1Key, after31Min))
+
+        // Once signed, never auto-checked again today
+        store.markSigned(roleA, todayKey = day1Key, totalSignDays = 5, awardText = "原石 ×20", signedAtMillis = after31Min)
+        store.markSigned(roleB, todayKey = day1Key, totalSignDays = 3, awardText = "原石 ×20", signedAtMillis = after31Min)
+        org.junit.Assert.assertFalse(store.shouldAutoCheckInRole(roleA, day1Key, after31Min + 60_000L))
+
+        // Removing session cn_1:: must NOT remove cn_10::
+        store.removeBySessionPrefix("cn_1::")
+        val remaining = CheckInCacheStore(backing).loadTodaySignedMap(day1Key)
+        assertEquals(1, remaining.size)
+        assertTrue(roleB in remaining)
+
+        // Next Beijing day at 00:05 resets eligibility
+        val nextDay0005 = Instant.parse("2026-12-30T16:05:00Z").toEpochMilli()
+        val day2Key = CheckInCacheStore.todayBeijingDateKey(nextDay0005)
+        assertEquals("2026-12-31", day2Key)
+        assertTrue(store.shouldAutoCheckInRole(roleB, day2Key, nextDay0005))
+    }
 }

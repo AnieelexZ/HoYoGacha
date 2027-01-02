@@ -144,6 +144,9 @@ fun rememberUseFloatingNavigationBar(): Boolean {
     val navLeftPx = navBars.getLeft(density, layoutDirection)
     val navRightPx = navBars.getRight(density, layoutDirection)
     val navBottomDp = with(density) { navBars.getBottom(density).toDp().value }
+    val navLeftDp = with(density) { navLeftPx.toDp().value }
+    val navRightDp = with(density) { navRightPx.toDp().value }
+    val navBarThicknessDp = maxOf(navBottomDp, navLeftDp, navRightDp)
     val gestureLeftPx = systemGestures.getLeft(density, layoutDirection)
     val gestureRightPx = systemGestures.getRight(density, layoutDirection)
     val hasSideGestureInsets = gestureLeftPx > navLeftPx && gestureRightPx > navRightPx
@@ -163,6 +166,6 @@ fun rememberUseFloatingNavigationBar(): Boolean {
         miuiForceFsg = miuiForceFsg,
         resourceNavBarMode = resourceNavBarMode,
         hasSideGestureInsets = hasSideGestureInsets,
-        navBarBottomDp = navBottomDp
+        navBarBottomDp = navBarThicknessDp
     )
 }

@@ -98,6 +98,11 @@ class DailyNoteParserTest {
         assertFalse(note.isStaminaFull)
         assertEquals("今天 18:00 回满", note.recoveryText)
 
+        assertEquals(
+            listOf("每日委托", "探索派遣", "洞天财瓮", "砺行修远", "周本减半"),
+            note.metrics.map { it.label }
+        )
+
         val exp = note.metrics.first { it.label == "探索派遣" }
         assertEquals("5/5", exp.value)
         assertEquals("可领取", exp.subValue)
@@ -121,7 +126,7 @@ class DailyNoteParserTest {
     }
 
     @Test
-    fun parseStarRailDailyNote_handlesAcceptedEpeditionTypoAndPeriodScoreFallback() {
+    fun parseStarRailDailyNote_parsesCoreMetricsAndOmitsExpeditions() {
         val payload = json.parseToJsonElement(
             """
             {
@@ -163,15 +168,15 @@ class DailyNoteParserTest {
         assertEquals("1301", note.secondaryStaminaValue)
         assertEquals("明天 06:58 回满", note.recoveryText)
 
+        assertEquals(
+            listOf("每日实训", "历战余响剩余", "周期积分"),
+            note.metrics.map { it.label }
+        )
         assertEquals("500/500", note.metrics.first { it.label == "每日实训" }.value)
         assertEquals(DailyNoteItemTone.POSITIVE, note.metrics.first { it.label == "每日实训" }.tone)
         assertEquals("3/3", note.metrics.first { it.label == "历战余响剩余" }.value)
         assertEquals("6000/18000", note.metrics.first { it.label == "周期积分" }.value)
-
-        val exp = note.metrics.first { it.label == "委托派遣" }
-        assertEquals("2/4", exp.value)
-        assertEquals("进行中", exp.subValue)
-        assertEquals(DailyNoteItemTone.NORMAL, exp.tone)
+        assertTrue(note.metrics.none { it.label == "委托派遣" })
     }
 
     @Test

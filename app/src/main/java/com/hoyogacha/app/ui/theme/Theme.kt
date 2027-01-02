@@ -7,9 +7,7 @@ import androidx.compose.ui.graphics.Color
 import com.hoyogacha.app.model.GameType
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeColorSpec
 import top.yukonga.miuix.kmp.theme.ThemeController
-import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 
@@ -54,10 +52,7 @@ fun HoYoGachaTheme(
         ThemeController(
             colorSchemeMode = if (darkTheme) ColorSchemeMode.Dark else ColorSchemeMode.Light,
             lightColors = lightColorScheme(primary = GachaColors.HyperBlue),
-            darkColors = darkColorScheme(primary = GachaColors.HyperBlue),
-            keyColor = GachaColors.HyperBlue,
-            colorSpec = ThemeColorSpec.Spec2025,
-            paletteStyle = ThemePaletteStyle.Cmf
+            darkColors = darkColorScheme(primary = GachaColors.HyperBlue)
         )
     }
 

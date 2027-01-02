@@ -28,6 +28,10 @@ import coil.request.ImageRequest
 import com.hoyogacha.app.ui.theme.GachaColors
 import top.yukonga.miuix.kmp.basic.Text
 
+private val HighRankBrush = Brush.linearGradient(listOf(Color(0xFFF3C669), Color(0xFFB7791F)))
+private val MidRankBrush = Brush.linearGradient(listOf(Color(0xFFA98BFF), Color(0xFF6B46C1)))
+private val LowRankBrush = Brush.linearGradient(listOf(Color(0xFF6BA8FF), Color(0xFF2B6CB0)))
+
 @Composable
 fun ItemAvatar(
     name: String,
@@ -42,13 +46,13 @@ fun ItemAvatar(
         isMidRank -> GachaColors.MidRankPurple
         else -> GachaColors.LowRankBlue
     }
-    val gradientColors = when {
-        isHighRank -> listOf(Color(0xFFF3C669), Color(0xFFB7791F))
-        isMidRank -> listOf(Color(0xFFA98BFF), Color(0xFF6B46C1))
-        else -> listOf(Color(0xFF6BA8FF), Color(0xFF2B6CB0))
+    val backgroundBrush = when {
+        isHighRank -> HighRankBrush
+        isMidRank -> MidRankBrush
+        else -> LowRankBrush
     }
-    val shape = RoundedCornerShape(size * 0.28f)
-    val initial = name.trim().firstOrNull()?.toString() ?: "?"
+    val shape = remember(size) { RoundedCornerShape(size * 0.28f) }
+    val initial = remember(name) { name.trim().firstOrNull()?.toString() ?: "?" }
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
     var loadSucceeded by remember(iconUrl) { mutableStateOf(false) }
@@ -68,7 +72,7 @@ fun ItemAvatar(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(Brush.linearGradient(gradientColors))
+            .background(backgroundBrush)
             .border(width = 1.2.dp, color = borderColor.copy(alpha = 0.75f), shape = shape),
         contentAlignment = Alignment.Center
     ) {

@@ -130,13 +130,13 @@ class MainActivity : ComponentActivity() {
                         iconRepository = app.iconRepository,
                         userPreferencesStore = app.userPreferencesStore,
                         passportSessionStore = app.passportSessionStore,
-                        passportRemoteClient = app.passportRemoteClient,
-                        zzzOfficialGachaRemoteClient = app.zzzOfficialGachaRemoteClient,
-                        dailyNoteRemoteClient = app.dailyNoteRemoteClient,
-                        dailyNoteCacheStore = app.dailyNoteCacheStore,
-                        checkInCacheStore = app.checkInCacheStore,
-                        checkInRemoteClient = app.checkInRemoteClient,
-                        appUpdateChecker = app.appUpdateChecker
+                        passportRemoteClientProvider = { app.passportRemoteClient },
+                        zzzOfficialGachaRemoteClientProvider = { app.zzzOfficialGachaRemoteClient },
+                        dailyNoteRemoteClientProvider = { app.dailyNoteRemoteClient },
+                        dailyNoteCacheStoreProvider = { app.dailyNoteCacheStore },
+                        checkInCacheStoreProvider = { app.checkInCacheStore },
+                        checkInRemoteClientProvider = { app.checkInRemoteClient },
+                        appUpdateCheckerProvider = { app.appUpdateChecker }
                     )
                 )
                 HoYoGachaRoot(viewModel = viewModel)
@@ -201,6 +201,7 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     animatorDurationScale = readSystemAnimatorDurationScale(context)
+                    viewModel.triggerAutoDailyCheckInIfEligible(initialDelayMillis = 600L)
                 }
 
                 Lifecycle.Event.ON_STOP -> {
@@ -670,7 +671,8 @@ private fun HoYoGachaRoot(viewModel: MainViewModel) {
                             },
                             onRefreshIconCatalog = viewModel::refreshIconCatalog,
                             onLoadDemoData = viewModel::loadDemoData,
-                            onCheckForUpdate = viewModel::checkForFormalUpdate,
+                            onCheckForUpdate = { viewModel.checkForFormalUpdate(forceRefresh = false) },
+                            onForceCheckForUpdate = { viewModel.checkForFormalUpdate(forceRefresh = true) },
                             onOpenUpdateDialog = viewModel::openUpdateDialog,
                             onDismissUpdateDialog = viewModel::dismissUpdateDialog,
                             onNotifyMessage = viewModel::notifyMessage

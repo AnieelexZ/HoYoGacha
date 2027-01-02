@@ -25,7 +25,7 @@ enum class CloudGameTarget(
 object CloudGameUrlExtractor {
 
     private val OFFICIAL_GACHA_URL_REGEX = Regex(
-        pattern = """https://(?:webstatic(?:-sea)?|hk4e-api(?:-os)?|api(?:-os)?-takumi|gs|public-operation-(?:hk4e|hkrpg|nap))\.(?:mihoyo|hoyoverse)\.com[^\s"'<>\\]*gacha[^\s"'<>\\]*authkey=[^\s"'<>\\]+""",
+        pattern = """https://(?:webstatic(?:-sea)?|hk4e-api(?:-os)?|api(?:-os)?-takumi|gs|public-operation-(?:hk4e|hkrpg|nap))\.(?:mihoyo|hoyoverse)\.com[/?#][^\s"'<>\\]*gacha[^\s"'<>\\]*authkey=[^\s"'<>\\]+""",
         options = setOf(RegexOption.IGNORE_CASE)
     )
 

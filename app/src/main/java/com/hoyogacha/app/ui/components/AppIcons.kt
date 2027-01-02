@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
@@ -35,17 +36,7 @@ object AppIcons {
 
     val Analytics: ImageVector by lazy {
         buildIcon(name = "Rounded.Analytics") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(19.0f, 3.0f)
                 horizontalLineTo(5.0f)
                 curveTo(3.9f, 3.0f, 3.0f, 3.9f, 3.0f, 5.0f)
@@ -95,17 +86,7 @@ object AppIcons {
 
     val CloudSync: ImageVector by lazy {
         buildIcon(name = "Rounded.CloudSync") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(24.0f, 17.48f)
                 curveToRelative(0f, 1.38f, -1.12f, 2.5f, -2.5f, 2.5f)
                 lineTo(15.0f, 20.0f)
@@ -153,17 +134,7 @@ object AppIcons {
 
     val Person: ImageVector by lazy {
         buildIcon(name = "Rounded.Person") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(12.0f, 12.0f)
                 curveToRelative(2.21f, 0f, 4.0f, -1.79f, 4.0f, -4.0f)
                 reflectiveCurveToRelative(-1.79f, -4.0f, -4.0f, -4.0f)
@@ -185,17 +156,7 @@ object AppIcons {
 
     val CheckCircle: ImageVector by lazy {
         buildIcon(name = "Rounded.CheckCircle") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(12.0f, 2f)
                 curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12.0f)
                 reflectiveCurveToRelative(4.48f, 10.0f, 10.0f, 10.0f)
@@ -219,17 +180,7 @@ object AppIcons {
 
     val ErrorOutline: ImageVector by lazy {
         buildIcon(name = "Rounded.ErrorOutline") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(12.0f, 7.0f)
                 curveToRelative(0.55f, 0f, 1f, 0.45f, 1f, 1f)
                 verticalLineToRelative(4.0f)
@@ -262,17 +213,7 @@ object AppIcons {
 
     val QrCode2: ImageVector by lazy {
         buildIcon(name = "Rounded.QrCode2") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(15.0f, 21.0f)
                 horizontalLineToRelative(-2.0f)
                 verticalLineToRelative(-2.0f)
@@ -421,17 +362,7 @@ object AppIcons {
 
     val Refresh: ImageVector by lazy {
         buildIcon(name = "Rounded.Refresh") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(17.65f, 6.35f)
                 curveToRelative(-1.63f, -1.63f, -3.94f, -2.57f, -6.48f, -2.31f)
                 curveToRelative(-3.67f, 0.37f, -6.69f, 3.35f, -7.1f, 7.02f)
@@ -457,17 +388,7 @@ object AppIcons {
 
     val Logout: ImageVector by lazy {
         buildIcon(name = "AutoMirrored.Rounded.Logout", autoMirror = true) {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(5.0f, 5.0f)
                 horizontalLineToRelative(6.0f)
                 curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1.0f)
@@ -485,17 +406,7 @@ object AppIcons {
                 verticalLineTo(5.0f)
                 close()
             }
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(20.65f, 11.65f)
                 lineToRelative(-2.79f, -2.79f)
                 curveTo(17.54f, 8.54f, 17.0f, 8.76f, 17.0f, 9.21f)
@@ -516,17 +427,7 @@ object AppIcons {
 
     val DeleteOutline: ImageVector by lazy {
         buildIcon(name = "Rounded.DeleteOutline") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(6.0f, 19.0f)
                 curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
                 horizontalLineToRelative(8.0f)
@@ -567,17 +468,7 @@ object AppIcons {
 
     val Search: ImageVector by lazy {
         buildIcon(name = "Rounded.Search") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(15.5f, 14.0f)
                 horizontalLineToRelative(-0.79f)
                 lineToRelative(-0.28f, -0.27f)
@@ -605,17 +496,7 @@ object AppIcons {
 
     val Clear: ImageVector by lazy {
         buildIcon(name = "Rounded.Clear") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(18.3f, 5.71f)
                 curveToRelative(-0.39f, -0.39f, -1.02f, -0.39f, -1.41f, 0f)
                 lineTo(12.0f, 10.59f)
@@ -640,17 +521,7 @@ object AppIcons {
 
     val SwapVert: ImageVector by lazy {
         buildIcon(name = "Rounded.SwapVert") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(16.0f, 17.01f)
                 verticalLineTo(11.0f)
                 curveToRelative(0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
@@ -683,17 +554,7 @@ object AppIcons {
 
     val ExpandLess: ImageVector by lazy {
         buildIcon(name = "Rounded.ExpandLess") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(11.29f, 8.71f)
                 lineTo(6.7f, 13.3f)
                 curveToRelative(-0.39f, 0.39f, -0.39f, 1.02f, 0f, 1.41f)
@@ -711,17 +572,7 @@ object AppIcons {
 
     val ExpandMore: ImageVector by lazy {
         buildIcon(name = "Rounded.ExpandMore") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(15.88f, 9.29f)
                 lineTo(12.0f, 13.17f)
                 lineTo(8.12f, 9.29f)
@@ -739,17 +590,7 @@ object AppIcons {
 
     val AutoAwesome: ImageVector by lazy {
         buildIcon(name = "Rounded.AutoAwesome") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(19.46f, 8.0f)
                 lineToRelative(0.79f, -1.75f)
                 lineTo(22.0f, 5.46f)
@@ -798,17 +639,7 @@ object AppIcons {
 
     val Edit: ImageVector by lazy {
         buildIcon(name = "Rounded.Edit") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(3.0f, 17.46f)
                 verticalLineToRelative(3.04f)
                 curveToRelative(0f, 0.28f, 0.22f, 0.5f, 0.5f, 0.5f)
@@ -833,17 +664,7 @@ object AppIcons {
 
     val Info: ImageVector by lazy {
         buildIcon(name = "Rounded.Info") {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero
-            ) {
+            iconPath {
                 moveTo(12.0f, 2.0f)
                 curveTo(6.48f, 2.0f, 2.0f, 6.48f, 2.0f, 12.0f)
                 reflectiveCurveToRelative(4.48f, 10.0f, 10.0f, 10.0f)
@@ -866,6 +687,21 @@ object AppIcons {
                 close()
             }
         }
+    }
+
+    private fun ImageVector.Builder.iconPath(block: PathBuilder.() -> Unit) {
+        path(
+            fill = SolidColor(Color.Black),
+            fillAlpha = 1f,
+            stroke = null,
+            strokeAlpha = 1f,
+            strokeLineWidth = 1f,
+            strokeLineCap = StrokeCap.Butt,
+            strokeLineJoin = StrokeJoin.Bevel,
+            strokeLineMiter = 1f,
+            pathFillType = PathFillType.NonZero,
+            pathBuilder = block
+        )
     }
 
     private fun buildIcon(

@@ -87,13 +87,10 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Date
-import java.util.Locale
 
 private data class PassportRoleEntry(
     val session: SavedPassportSession,
@@ -128,6 +125,9 @@ fun ProfileScreen(
     var selectedGameFilter by remember { mutableStateOf<GameType?>(null) }
     var relativeTimeTick by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    var isStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
 
     val roleEntries = remember(uiState.passportSessions) {
         uiState.passportSessions.flatMap { session ->
@@ -135,8 +135,8 @@ fun ProfileScreen(
         }
     }
 
-    LaunchedEffect(roleEntries.isNotEmpty()) {
-        while (roleEntries.isNotEmpty()) {
+    LaunchedEffect(roleEntries.isNotEmpty(), isStarted) {
+        while (roleEntries.isNotEmpty() && isStarted) {
             delay(60_000L)
             relativeTimeTick += 1
         }
@@ -144,8 +144,14 @@ fun ProfileScreen(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                relativeTimeTick += 1
+            when (event) {
+                Lifecycle.Event.ON_START -> isStarted = true
+                Lifecycle.Event.ON_STOP -> isStarted = false
+                Lifecycle.Event.ON_RESUME -> {
+                    isStarted = true
+                    relativeTimeTick += 1
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -176,7 +182,6 @@ fun ProfileScreen(
                     Modifier
                 }
             )
-            
             .overScrollVertical(),
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding() + 10.dp,
@@ -186,9 +191,9 @@ fun ProfileScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Section 1: Daily Check-in (仅游戏福利签到，点击刷新自动签到)
+        // Section 1: Daily Check-in (仅游戏福利签到，支持 00:05 后静默自动签到与点击刷新手动签到)
         if (roleEntries.isNotEmpty()) {
-            item(key = "daily_checkin_header") {
+            item(key = "daily_checkin_header", contentType = "section_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -227,7 +232,7 @@ fun ProfileScreen(
                 }
             }
 
-            item(key = "daily_checkin_card") {
+            item(key = "daily_checkin_card", contentType = "daily_checkin_card") {
                 DailyCheckInCard(
                     roleEntries = roleEntries,
                     statesByKey = uiState.checkInStatesByKey,
@@ -238,7 +243,7 @@ fun ProfileScreen(
         }
 
         // Section 2: Real-Time Notes (实时便笺)
-        item(key = "daily_notes_header") {
+        item(key = "daily_notes_header", contentType = "section_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -282,7 +287,7 @@ fun ProfileScreen(
         }
 
         if (roleEntries.isEmpty()) {
-            item(key = "daily_notes_empty") {
+            item(key = "daily_notes_empty", contentType = "empty_card") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(16.dp)
@@ -309,7 +314,7 @@ fun ProfileScreen(
             }
         } else {
             if (distinctGames.size >= 2) {
-                item(key = "daily_notes_filter_row") {
+                item(key = "daily_notes_filter_row", contentType = "filter_row") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -335,7 +340,8 @@ fun ProfileScreen(
 
             items(
                 items = filteredEntries,
-                key = { "note_${it.noteKey}" }
+                key = { "note_${it.noteKey}" },
+                contentType = { "daily_note_card" }
             ) { entry ->
                 RoleDailyNoteCard(
                     session = entry.session,
@@ -348,13 +354,13 @@ fun ProfileScreen(
         }
 
         // Section 3: Multi-Account Management
-        item(key = "accounts_section_title") {
+        item(key = "accounts_section_title", contentType = "section_header") {
             Spacer(modifier = Modifier.height(4.dp))
             SmallTitle(text = "我的账号管理 (${uiState.allAccounts.size})")
         }
 
         if (uiState.allAccounts.isEmpty()) {
-            item(key = "no_accounts_card") {
+            item(key = "no_accounts_card", contentType = "empty_card") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(16.dp)
@@ -369,7 +375,8 @@ fun ProfileScreen(
         } else {
             items(
                 items = uiState.allAccounts,
-                key = { "${it.gameCode}_${it.uid}" }
+                key = { "${it.gameCode}_${it.uid}" },
+                contentType = { "account_card" }
             ) { account ->
                 AccountManageCard(
                     account = account,
@@ -822,6 +829,7 @@ private fun DailyNoteMetricItem(
 
 private val NOTE_TIME_HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val NOTE_DATE_TIME_M_D: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日 HH:mm")
+private val ACCOUNT_SYNC_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
 private fun formatRelativeUpdateTime(fetchedAtMillis: Long): String {
     val nowMillis = System.currentTimeMillis()
@@ -854,7 +862,9 @@ private fun AccountManageCard(
     val game = GameType.fromCode(account.gameCode)
     val syncTimeText = remember(account.lastSyncTime) {
         if (account.lastSyncTime > 0L) {
-            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(account.lastSyncTime))
+            Instant.ofEpochMilli(account.lastSyncTime)
+                .atZone(ZoneId.systemDefault())
+                .format(ACCOUNT_SYNC_TIME_FORMAT)
         } else {
             "未同步"
         }

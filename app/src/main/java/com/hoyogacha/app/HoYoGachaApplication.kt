@@ -38,6 +38,7 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
                 sharedHttpClient.newBuilder()
                     .connectTimeout(15, TimeUnit.SECONDS)
                     .readTimeout(20, TimeUnit.SECONDS)
+                    .callTimeout(35, TimeUnit.SECONDS)
                     .build()
             )
         )
@@ -49,6 +50,7 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
             httpClient = sharedHttpClient.newBuilder()
                 .connectTimeout(12, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
+                .callTimeout(25, TimeUnit.SECONDS)
                 .build()
         )
     }
@@ -66,6 +68,7 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
             sharedHttpClient.newBuilder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
+                .callTimeout(35, TimeUnit.SECONDS)
                 .build()
         )
     }
@@ -76,6 +79,7 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
             httpClient = sharedHttpClient.newBuilder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
+                .callTimeout(35, TimeUnit.SECONDS)
                 .build()
         )
     }
@@ -86,6 +90,7 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
             httpClient = sharedHttpClient.newBuilder()
                 .connectTimeout(12, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
+                .callTimeout(25, TimeUnit.SECONDS)
                 .build()
         )
     }
@@ -97,6 +102,7 @@ class HoYoGachaApplication : Application(), ImageLoaderFactory {
             httpClient = sharedHttpClient.newBuilder()
                 .connectTimeout(12, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
+                .callTimeout(25, TimeUnit.SECONDS)
                 .build()
         )
     }

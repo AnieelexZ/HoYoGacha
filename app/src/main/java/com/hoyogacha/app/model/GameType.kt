@@ -31,8 +31,7 @@ enum class GameType(
     val usesRealGachaType: Boolean,
     val primaryCharacterLabel: String,
     val recordsSearchPlaceholder: String,
-    val banners: List<BannerConfig>,
-    val standardHighRankCharacters: Set<String>
+    val banners: List<BannerConfig>
 ) {
     GENSHIN(
         code = "hk4e",
@@ -111,10 +110,6 @@ enum class GameType(
                 customApiPath = "/gacha_info/api/getBeyondGachaLog",
                 isUgcBanner = true
             )
-        ),
-        standardHighRankCharacters = setOf(
-            "刻晴", "莫娜", "七七", "迪卢克", "琴", "提纳里", "迪希雅", "梦见月瑞希",
-            "keqing", "mona", "qiqi", "diluc", "jean", "tighnari", "dehya", "yumemizuki mizuki"
         )
     ),
     STAR_RAIL(
@@ -156,10 +151,6 @@ enum class GameType(
             ),
             BannerConfig("1", "群星跃迁", maxPity = 90, softPity = 74, tracksFiftyFifty = false, isEventBanner = false),
             BannerConfig("2", "始发跃迁", maxPity = 50, softPity = 50, tracksFiftyFifty = false, isEventBanner = false)
-        ),
-        standardHighRankCharacters = setOf(
-            "姬子", "瓦尔特", "布洛妮娅", "杰帕德", "克拉拉", "彦卿", "白露",
-            "himeko", "welt", "bronya", "gepard", "clara", "yanqing", "bailu"
         )
     ),
     ZZZ(
@@ -185,10 +176,6 @@ enum class GameType(
             BannerConfig("5", "邦布频段", maxPity = 80, softPity = 65, tracksFiftyFifty = false, isEventBanner = false),
             BannerConfig("102", "独家重映", maxPity = 90, softPity = 74, tracksFiftyFifty = true, isEventBanner = true, isOptionalBanner = true),
             BannerConfig("103", "音擎回响", maxPity = 80, softPity = 65, tracksFiftyFifty = false, isEventBanner = true, isOptionalBanner = true)
-        ),
-        standardHighRankCharacters = setOf(
-            "猫又", "11号", "「11号」", "珂蕾妲", "莱卡恩", "格莉丝", "丽娜",
-            "nekomata", "soldier 11", "koleda", "lycaon", "grace", "rina"
         )
     );
 
@@ -212,15 +199,6 @@ enum class GameType(
     fun isLowRank(rankType: String): Boolean = when (this) {
         GENSHIN -> rankType == "3" || rankType == "2"
         else -> rankType == lowRankCode
-    }
-
-    fun isStandardOffBanner(itemName: String): Boolean {
-        val trimmed = itemName.trim()
-        val stripped = trimmed.replace("「", "").replace("」", "").trim()
-        return standardHighRankCharacters.contains(trimmed) ||
-            standardHighRankCharacters.contains(trimmed.lowercase()) ||
-            standardHighRankCharacters.contains(stripped) ||
-            standardHighRankCharacters.contains(stripped.lowercase())
     }
 
     fun rarityLabel(rankType: String): String = when (rankType) {

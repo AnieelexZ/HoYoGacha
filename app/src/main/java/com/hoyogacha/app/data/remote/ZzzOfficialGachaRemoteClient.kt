@@ -11,7 +11,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -23,12 +22,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import java.io.IOException
 import java.net.URI
 import java.time.Instant
@@ -36,7 +32,6 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
-import kotlin.coroutines.resumeWithException
 
 class ZzzOfficialGachaApiException(
     val retcode: Int,
@@ -241,28 +236,6 @@ class ZzzOfficialGachaRemoteClient(
         }
     }
 
-    private suspend fun executeCancellable(request: Request): Response {
-        val call = httpClient.newCall(request)
-        return suspendCancellableCoroutine { cont ->
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (!cont.isCancelled) {
-                        cont.resumeWithException(e)
-                    }
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    if (cont.isCancelled) {
-                        response.close()
-                        return
-                    }
-                    cont.resume(response) { _, res, _ -> res.close() }
-                }
-            })
-        }
-    }
-
     private suspend fun executeApiGet(
         session: SavedPassportSession,
         path: String,
@@ -301,7 +274,7 @@ class ZzzOfficialGachaRemoteClient(
                 .build()
 
             val body = try {
-                executeCancellable(req).use { resp ->
+                httpClient.executeCancellable(req).use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
                         if ((resp.code == 429 || resp.code >= 500) && attempt < MAX_RETRIES) {

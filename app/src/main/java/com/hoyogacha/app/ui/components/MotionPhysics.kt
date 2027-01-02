@@ -23,11 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -176,7 +173,7 @@ fun rememberAnimatorDurationScale(): Float {
     return remember(context) { readSystemAnimatorDurationScale(context) }
 }
 
-enum class PressStyle { Card, Row }
+enum class PressStyle { Card }
 
 private val PressDownSpringSpec = AppMotionSpecs.PressDown.toSpringSpec(visibilityThreshold = 0.0001f)
 private val PressUpSpringSpec = AppMotionSpecs.PressUp.toSpringSpec(visibilityThreshold = 0.0001f)
@@ -184,7 +181,7 @@ private val PressUpSpringSpec = AppMotionSpecs.PressUp.toSpringSpec(visibilityTh
 @Composable
 fun Modifier.folmePress(
     interactionSource: InteractionSource,
-    style: PressStyle = PressStyle.Card,
+    @Suppress("UNUSED_PARAMETER") style: PressStyle = PressStyle.Card,
     enabled: Boolean = true
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
@@ -194,22 +191,6 @@ fun Modifier.folmePress(
         if (pressed) PressDownSpringSpec else PressUpSpringSpec
     } else {
         snap()
-    }
-
-    if (style == PressStyle.Row) {
-        val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-        val maxAlpha = if (isDark) 0.04f else 0.08f
-        val tintColor = if (isDark) Color.White else Color.Black
-        val tintAlpha by animateFloatAsState(
-            targetValue = if (animated && pressed) maxAlpha else 0f,
-            animationSpec = animSpec,
-            label = "folme_row_tint"
-        )
-        return this.drawWithContent {
-            drawContent()
-            val a = tintAlpha.coerceIn(0f, maxAlpha)
-            if (a > 0f) drawRect(tintColor.copy(alpha = a))
-        }
     }
 
     val density = LocalDensity.current.density

@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -306,7 +306,7 @@ fun PityProgressBar(
         Canvas(modifier = Modifier.matchParentSize()) {
             drawRect(
                 color = barColor,
-                size = Size(size.width * animRatio, size.height)
+                size = Size(size.width * animRatio.coerceIn(0f, 1f), size.height)
             )
             if (softPity < maxPity) {
                 val markerX = size.width * softRatio
@@ -333,10 +333,10 @@ fun HighRankHorizontalStrip(
             .consumeHorizontalNestedScroll(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        itemsIndexed(
+        items(
             items = pulls,
-            key = { index, pull -> "${index}_${pull.itemId}_${pull.name}_${pull.time}_${pull.pityUsed}" }
-        ) { _, pull ->
+            key = { pull -> pull.recordId.ifBlank { "${pull.itemId}_${pull.name}_${pull.time}_${pull.pityUsed}" } }
+        ) { pull ->
             val pityColor = when {
                 pull.pityUsed <= (softPity * 0.55f).toInt() -> GachaColors.LuckyGreen
                 pull.pityUsed < softPity -> GachaColors.NormalAmber

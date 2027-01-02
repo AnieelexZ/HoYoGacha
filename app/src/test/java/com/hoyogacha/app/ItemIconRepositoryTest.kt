@@ -97,8 +97,24 @@ class ItemIconRepositoryTest {
 
     @Test
     fun zzzStandardOffBanner_matchesBracketedAndUnbracketedSoldier11() {
-        assertTrue(GameType.ZZZ.isStandardOffBanner("11号"))
-        assertTrue(GameType.ZZZ.isStandardOffBanner("「11号」"))
+        assertTrue(
+            com.hoyogacha.app.domain.OffBannerRules.isOffBanner(
+                game = GameType.ZZZ,
+                bannerCode = "2",
+                itemId = "",
+                itemName = "11号",
+                pullTime = "2026-03-01 10:00:00"
+            )
+        )
+        assertTrue(
+            com.hoyogacha.app.domain.OffBannerRules.isOffBanner(
+                game = GameType.ZZZ,
+                bannerCode = "2",
+                itemId = "",
+                itemName = "「11号」",
+                pullTime = "2026-03-01 10:00:00"
+            )
+        )
     }
 
     @Test

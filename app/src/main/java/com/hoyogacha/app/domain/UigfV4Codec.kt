@@ -290,51 +290,59 @@ object UigfV4Codec {
                     } else {
                         sorted
                     }
-                    hkrpgAccounts.add(
-                        UigfV4HkrpgAccount(
-                            uid = JsonPrimitive(account.uid),
-                            timezone = account.timezoneOffset,
-                            lang = account.lang.ifBlank { "zh-cn" },
-                            list = hsrRecords.map { rec ->
-                                UigfV4HkrpgItem(
-                                    gachaId = rec.gachaId,
-                                    gachaType = rec.gachaType,
-                                    itemId = rec.itemId,
-                                    count = rec.count.ifBlank { "1" },
-                                    time = rec.time,
-                                    name = rec.name,
-                                    itemType = rec.itemType,
-                                    rankType = rec.rankType,
-                                    id = rec.id
-                                )
-                            }
+                    if (hsrRecords.isNotEmpty()) {
+                        hkrpgAccounts.add(
+                            UigfV4HkrpgAccount(
+                                uid = JsonPrimitive(account.uid),
+                                timezone = account.timezoneOffset,
+                                lang = account.lang.ifBlank { "zh-cn" },
+                                list = hsrRecords.map { rec ->
+                                    UigfV4HkrpgItem(
+                                        gachaId = rec.gachaId,
+                                        gachaType = rec.gachaType,
+                                        itemId = rec.itemId,
+                                        count = rec.count.ifBlank { "1" },
+                                        time = rec.time,
+                                        name = rec.name,
+                                        itemType = rec.itemType,
+                                        rankType = rec.rankType,
+                                        id = rec.id
+                                    )
+                                }
+                            )
                         )
-                    )
+                    }
                 }
 
                 GameType.ZZZ -> {
-                    napAccounts.add(
-                        UigfV4NapAccount(
-                            uid = JsonPrimitive(account.uid),
-                            timezone = account.timezoneOffset,
-                            lang = account.lang.ifBlank { "zh-cn" },
-                            list = sorted.map { rec ->
-                                UigfV4NapItem(
-                                    gachaId = rec.gachaId,
-                                    gachaType = rec.gachaType,
-                                    itemId = rec.itemId,
-                                    count = rec.count.ifBlank { "1" },
-                                    time = rec.time,
-                                    name = rec.name,
-                                    itemType = rec.itemType,
-                                    rankType = rec.rankType,
-                                    id = rec.id
-                                )
-                            }
+                    if (sorted.isNotEmpty()) {
+                        napAccounts.add(
+                            UigfV4NapAccount(
+                                uid = JsonPrimitive(account.uid),
+                                timezone = account.timezoneOffset,
+                                lang = account.lang.ifBlank { "zh-cn" },
+                                list = sorted.map { rec ->
+                                    UigfV4NapItem(
+                                        gachaId = rec.gachaId,
+                                        gachaType = rec.gachaType,
+                                        itemId = rec.itemId,
+                                        count = rec.count.ifBlank { "1" },
+                                        time = rec.time,
+                                        name = rec.name,
+                                        itemType = rec.itemType,
+                                        rankType = rec.rankType,
+                                        id = rec.id
+                                    )
+                                }
+                            )
                         )
-                    )
+                    }
                 }
             }
+        }
+
+        if (hk4eAccounts.isEmpty() && hkrpgAccounts.isEmpty() && napAccounts.isEmpty() && hk4eUgcAccounts.isEmpty()) {
+            throw IllegalStateException("所选格式 ${version.versionString} 下暂无可导出的抽卡记录（请尝试切换更高版本如 UIGF v4.2）")
         }
 
         val doc = UigfV4Document(
@@ -559,7 +567,7 @@ object UigfV4Codec {
             val records = acc.list.mapNotNull { item ->
                 if (item.id.isBlank()) return@mapNotNull null
                 val rawType = item.gachaType.ifBlank { item.uigfGachaType }
-                val normType = item.uigfGachaType.ifBlank { GameType.GENSHIN.normalizeBannerType(rawType) }
+                val normType = GameType.GENSHIN.normalizeBannerType(item.uigfGachaType.ifBlank { rawType })
                 GachaRecordEntity(
                     id = item.id,
                     gameCode = GameType.GENSHIN.code,
@@ -711,7 +719,7 @@ object UigfV4Codec {
         val records = doc.list.mapNotNull { item ->
             if (item.id.isBlank()) return@mapNotNull null
             val rawType = item.gachaType.ifBlank { item.uigfGachaType }
-            val normType = item.uigfGachaType.ifBlank { game.normalizeBannerType(rawType) }
+            val normType = game.normalizeBannerType(item.uigfGachaType.ifBlank { rawType })
             GachaRecordEntity(
                 id = item.id,
                 gameCode = game.code,

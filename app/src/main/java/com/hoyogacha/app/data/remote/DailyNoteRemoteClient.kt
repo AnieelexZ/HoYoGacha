@@ -1000,7 +1000,29 @@ class DailyNoteRemoteClient(
 
             val metrics = ArrayList<DailyNoteMetricRow>(6)
 
-            // 1. 探索派遣
+            // 1. 每日委托奖励
+            val finishedTask = data.int("finished_task_num")
+            val totalTask = data.int("total_task_num", 4)
+            val extraRewardReceived = data.bool("is_extra_task_reward_received")
+            val taskDone = finishedTask >= totalTask && totalTask > 0
+            metrics.add(
+                DailyNoteMetricRow(
+                    label = "每日委托",
+                    value = "$finishedTask/$totalTask",
+                    subValue = when {
+                        extraRewardReceived -> "已领奖"
+                        taskDone -> "待领奖"
+                        else -> ""
+                    },
+                    tone = when {
+                        extraRewardReceived -> DailyNoteItemTone.POSITIVE
+                        taskDone -> DailyNoteItemTone.WARNING
+                        else -> DailyNoteItemTone.NORMAL
+                    }
+                )
+            )
+
+            // 2. 探索派遣
             val expList = data["expeditions"] as? JsonArray
             val currentExp = data.int("current_expedition_num", expList?.size ?: 0)
             val maxExp = data.int("max_expedition_num", currentExp)
@@ -1029,7 +1051,7 @@ class DailyNoteRemoteClient(
                 )
             }
 
-            // 2. 洞天财瓮
+            // 3. 洞天财瓮
             val curCoin = data.int("current_home_coin")
             val maxCoin = data.int("max_home_coin")
             if (maxCoin > 0) {
@@ -1044,42 +1066,7 @@ class DailyNoteRemoteClient(
                 )
             }
 
-            // 3. 每日委托奖励
-            val finishedTask = data.int("finished_task_num")
-            val totalTask = data.int("total_task_num", 4)
-            val extraRewardReceived = data.bool("is_extra_task_reward_received")
-            val taskDone = finishedTask >= totalTask && totalTask > 0
-            metrics.add(
-                DailyNoteMetricRow(
-                    label = "每日委托",
-                    value = "$finishedTask/$totalTask",
-                    subValue = when {
-                        extraRewardReceived -> "已领奖"
-                        taskDone -> "待领奖"
-                        else -> ""
-                    },
-                    tone = when {
-                        extraRewardReceived -> DailyNoteItemTone.POSITIVE
-                        taskDone -> DailyNoteItemTone.WARNING
-                        else -> DailyNoteItemTone.NORMAL
-                    }
-                )
-            )
-
-            // 4. 周本减半次数
-            val remainDiscount = data.int("remain_resin_discount_num")
-            val discountLimit = data.int("resin_discount_num_limit")
-            if (discountLimit > 0) {
-                metrics.add(
-                    DailyNoteMetricRow(
-                        label = "周本减半",
-                        value = "$remainDiscount/$discountLimit",
-                        tone = if (remainDiscount == 0) DailyNoteItemTone.POSITIVE else DailyNoteItemTone.WARNING
-                    )
-                )
-            }
-
-            // 5. 砺行修远
+            // 4. 砺行修远
             val weekActive = data["week_active_progress"] as? JsonObject
             if (weekActive != null && weekActive.bool("unlock") && weekActive.bool("is_active_period")) {
                 val periodCur = weekActive.int("period_progress_current")
@@ -1096,6 +1083,19 @@ class DailyNoteRemoteClient(
                         } else {
                             DailyNoteItemTone.ACCENT
                         }
+                    )
+                )
+            }
+
+            // 5. 周本减半次数
+            val remainDiscount = data.int("remain_resin_discount_num")
+            val discountLimit = data.int("resin_discount_num_limit")
+            if (discountLimit > 0) {
+                metrics.add(
+                    DailyNoteMetricRow(
+                        label = "周本减半",
+                        value = "$remainDiscount/$discountLimit",
+                        tone = if (remainDiscount == 0) DailyNoteItemTone.POSITIVE else DailyNoteItemTone.WARNING
                     )
                 )
             }
@@ -1136,7 +1136,7 @@ class DailyNoteRemoteClient(
             val isFull = currentStamina >= maxStamina || recoverSeconds <= 0L
             val reserveStamina = data.int("current_reserve_stamina")
 
-            val metrics = ArrayList<DailyNoteMetricRow>(4)
+            val metrics = ArrayList<DailyNoteMetricRow>(3)
 
             // 1. 每日实训
             val curTrain = data.int("current_train_score")
@@ -1191,37 +1191,6 @@ class DailyNoteRemoteClient(
                         )
                     )
                 }
-            }
-
-            // 4. 委托派遣 (兼容官方拼写 accepted_epedition_num)
-            val totalExp = data.int("total_expedition_num")
-            val acceptedExp = if (data.containsKey("accepted_epedition_num")) {
-                data.int("accepted_epedition_num")
-            } else {
-                data.int("accepted_expedition_num")
-            }
-            val expList = data["expeditions"] as? JsonArray
-            if (totalExp > 0) {
-                val finishedExp = expList?.count { elem ->
-                    (elem as? JsonObject)?.str("status").equals("Finished", ignoreCase = true)
-                } ?: 0
-                val allFinished = acceptedExp > 0 && finishedExp >= acceptedExp
-                metrics.add(
-                    DailyNoteMetricRow(
-                        label = "委托派遣",
-                        value = "$finishedExp/$totalExp",
-                        subValue = when {
-                            allFinished -> "可领取"
-                            acceptedExp > 0 -> "进行中"
-                            else -> "未派遣"
-                        },
-                        tone = when {
-                            allFinished -> DailyNoteItemTone.POSITIVE
-                            acceptedExp < totalExp -> DailyNoteItemTone.WARNING
-                            else -> DailyNoteItemTone.NORMAL
-                        }
-                    )
-                )
             }
 
             return RoleDailyNote(

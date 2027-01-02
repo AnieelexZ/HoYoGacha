@@ -3,6 +3,8 @@ package com.hoyogacha.app.data.remote
 import androidx.compose.runtime.Immutable
 import com.hoyogacha.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -109,6 +111,7 @@ class AppUpdateChecker internal constructor(
         }
 
         for (source in sources) {
+            currentCoroutineContext().ensureActive()
             val candidate = when (source.kind) {
                 UpdateSourceKind.STATIC_MANIFEST -> fetchStaticManifest(
                     source = source,
@@ -153,6 +156,7 @@ class AppUpdateChecker internal constructor(
 
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
+                if (!resp.request.url.isHttps) return null
                 val finalPath = resp.request.url.encodedPath.lowercase()
                 if (finalPath.contains("/login") || finalPath.contains("/sign_in")) {
                     return null

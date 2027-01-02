@@ -8,22 +8,16 @@ import com.hoyogacha.app.model.ParsedGachaUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 class GachaApiException(
     val retcode: Int,
@@ -232,28 +226,6 @@ class GachaApiClient(
         )
     }
 
-    private suspend fun executeCancellable(request: Request): Response {
-        val call = httpClient.newCall(request)
-        return suspendCancellableCoroutine { cont ->
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (!cont.isCancelled) {
-                        cont.resumeWithException(e)
-                    }
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    if (cont.isCancelled) {
-                        response.close()
-                        return
-                    }
-                    cont.resume(response) { _, res, _ -> res.close() }
-                }
-            })
-        }
-    }
-
     private suspend fun requestPageWithRetry(
         parsedUrl: ParsedGachaUrl,
         banner: BannerConfig,
@@ -273,7 +245,7 @@ class GachaApiClient(
                 .build()
 
             val responseBody = try {
-                executeCancellable(request).use { resp ->
+                httpClient.executeCancellable(request).use { resp ->
                     if (!resp.isSuccessful) {
                         throw GachaApiException(
                             retcode = resp.code,

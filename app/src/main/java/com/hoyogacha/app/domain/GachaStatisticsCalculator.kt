@@ -540,17 +540,26 @@ object GachaStatisticsCalculator {
         .trim()
         .lowercase()
 
-    private fun parseTimeToEpochSecUtc8(rawTime: String): Long? {
+    internal fun parseTimeToEpochSecUtc8(rawTime: String): Long? {
         val cleaned = rawTime.trim()
             .replace('T', ' ')
             .replace('/', '-')
-        if (cleaned.length < 19) return null
-        return try {
-            LocalDateTime.parse(cleaned.substring(0, 19), TIME_FORMATTER)
-                .toEpochSecond(UTC_PLUS_8)
-        } catch (_: Exception) {
-            null
+        if (cleaned.length >= 19) {
+            try {
+                return LocalDateTime.parse(cleaned.substring(0, 19), TIME_FORMATTER)
+                    .toEpochSecond(UTC_PLUS_8)
+            } catch (_: Exception) {
+            }
         }
+        if (cleaned.length >= 10) {
+            try {
+                return java.time.LocalDate.parse(cleaned.substring(0, 10))
+                    .atStartOfDay()
+                    .toEpochSecond(UTC_PLUS_8)
+            } catch (_: Exception) {
+            }
+        }
+        return null
     }
 
     private fun calculateBanner(

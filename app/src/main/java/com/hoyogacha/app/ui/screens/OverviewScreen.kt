@@ -383,7 +383,7 @@ fun OverviewScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Item 0: [原神 | 星铁 | 绝区零] — physically inside LazyColumn, stationary horizontally
-            item(key = "game_switcher") {
+            item(key = "game_switcher", contentType = "game_switcher") {
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
@@ -416,7 +416,7 @@ fun OverviewScreen(
 
             // Item 1: Current account dropdown — slides ONLY on game switch, STILL on sub-tab switch
             if (slice.accounts.isNotEmpty() && slice.selectedAccount != null) {
-                item(key = "account_selector") {
+                item(key = "account_selector", contentType = "account_selector") {
                     Box(modifier = belowGameBarModifier) {
                         AccountDropdownCard(
                             selectedGame = game,
@@ -431,7 +431,7 @@ fun OverviewScreen(
 
             if (slice.selectedAccount == null || stats.totalPulls == 0) {
                 if (slice.isLoaded) {
-                    item(key = "empty_state") {
+                    item(key = "empty_state", contentType = "empty_state") {
                         Box(modifier = belowGameBarModifier) {
                             EmptyOverviewCard(
                                 game = game,
@@ -443,7 +443,7 @@ fun OverviewScreen(
                 }
             } else {
                 // Item 2: [统计分析 | 抽卡明细] — slides ONLY on game switch, STILL on sub-tab switch
-                item(key = "overview_sub_tabs") {
+                item(key = "overview_sub_tabs", contentType = "overview_sub_tabs") {
                     Box(modifier = belowGameBarModifier) {
                         TabRow(
                             tabs = subTabs,
@@ -470,13 +470,13 @@ fun OverviewScreen(
                 }
 
                 if (subTabIndex == 0) {
-                    item(key = "kpi_title") {
+                    item(key = "kpi_title", contentType = "section_title") {
                         Box(modifier = belowSubTabsModifier) {
                             SmallTitle(text = "核心数据概览")
                         }
                     }
 
-                    item(key = "kpi_grid") {
+                    item(key = "kpi_grid", contentType = "kpi_grid") {
                         Box(modifier = belowSubTabsModifier) {
                             KpiSummaryGrid(
                                 game = game,
@@ -490,13 +490,13 @@ fun OverviewScreen(
                         }
                     }
 
-                    item(key = "donut_title") {
+                    item(key = "donut_title", contentType = "section_title") {
                         Box(modifier = belowSubTabsModifier) {
                             SmallTitle(text = "稀有度分布")
                         }
                     }
 
-                    item(key = "donut_card") {
+                    item(key = "donut_card", contentType = "donut_card") {
                         Box(modifier = belowSubTabsModifier) {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
@@ -523,14 +523,14 @@ fun OverviewScreen(
                         }
                     }
 
-                    item(key = "banners_title") {
+                    item(key = "banners_title", contentType = "section_title") {
                         Box(modifier = belowSubTabsModifier) {
                             SmallTitle(text = "各卡池保底与出金分析")
                         }
                     }
 
                     if (activeBanners.size > 1) {
-                        item(key = "banners_selector") {
+                        item(key = "banners_selector", contentType = "banners_selector") {
                             Box(modifier = belowSubTabsModifier) {
                                 LazyRow(
                                     modifier = Modifier
@@ -568,7 +568,8 @@ fun OverviewScreen(
 
                     items(
                         items = visibleBanners,
-                        key = { "banner_${game.code}_${it.bannerCode}" }
+                        key = { "banner_${game.code}_${it.bannerCode}" },
+                        contentType = { "banner_card" }
                     ) { banner ->
                         Box(modifier = belowSubTabsModifier) {
                             BannerAnalysisCard(
@@ -600,7 +601,7 @@ fun OverviewScreen(
                         }
                     }
                 } else {
-                    item(key = "records_filter_panel_${game.code}") {
+                    item(key = "records_filter_panel_${game.code}", contentType = "records_filter") {
                         Box(modifier = belowSubTabsModifier) {
                             RecordsFilterCard(
                                 slice = slice,
@@ -615,7 +616,7 @@ fun OverviewScreen(
                     }
 
                     if (slice.filteredRecords.isEmpty()) {
-                        item(key = "empty_filtered_records") {
+                        item(key = "empty_filtered_records", contentType = "empty_filtered") {
                             Box(modifier = belowSubTabsModifier) {
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
@@ -632,7 +633,8 @@ fun OverviewScreen(
                     } else {
                         items(
                             items = slice.filteredRecords,
-                            key = { "rec_${it.record.gameCode}_${it.record.uid}_${it.record.id}" }
+                            key = { "rec_${it.record.gameCode}_${it.record.uid}_${it.record.id}" },
+                            contentType = { "record_row" }
                         ) { displayItem ->
                             Box(modifier = belowSubTabsModifier) {
                                 RecordRowCard(game = game, item = displayItem)
@@ -750,7 +752,7 @@ private fun RecordsFilterCard(
                     .consumeHorizontalNestedScroll(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
+                item(key = "banner_filter_all") {
                     HyperPillChip(
                         label = "全部卡池",
                         selected = filter.bannerCode == null,
@@ -776,14 +778,14 @@ private fun RecordsFilterCard(
                     .consumeHorizontalNestedScroll(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
+                item(key = "rank_filter_all") {
                     HyperPillChip(
                         label = "全部稀有度",
                         selected = filter.rankFilter == null,
                         onClick = { onRankFilterChange(null) }
                     )
                 }
-                item {
+                item(key = "rank_filter_high") {
                     HyperPillChip(
                         label = game.highRankLabel,
                         selected = filter.rankFilter == game.highRankCode,
@@ -794,7 +796,7 @@ private fun RecordsFilterCard(
                         }
                     )
                 }
-                item {
+                item(key = "rank_filter_mid") {
                     HyperPillChip(
                         label = game.midRankLabel,
                         selected = filter.rankFilter == game.midRankCode,
