@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "tagName": "v2.4.1",
+  "versionName": "2.4.1",
+  "versionCode": 237,
+  "releaseName": "HoYo Wish v2.4.1",
+  "publishedAt": "2027-01-02T11:14:09Z",
+  "releaseUrl": "https://github.com/AnieelexZ/HoYoGacha/releases/tag/v2.4.1",
+  "releaseNotes": "- 新增每 2 天一次的静默自动检查更新与「暂不更新」免打扰记录\n- 去掉角色与武器头像外围描边，画面更简洁通透\n- 优化原神「捕获明光」卡池徽章排版、出货一览展示与柱状图渐变配色\n- 概览页顶部与子页切换升级双边果冻弹簧动效，折叠卡片箭头统一 180° 平滑旋转\n- 优化前瞻兑换码并发拉取速度、增强更新下载异常拦截并精简安装包体积",
+  "apkName": "app-release-v2.4.1.apk",
+  "apkSizeBytes": 2254017,
+  "apkDownloadUrl": "https://github.com/AnieelexZ/HoYoGacha/releases/download/v2.4.1/app-release-v2.4.1.apk",
+  "apkMirrorUrls": [
+    "https://fastly.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.1.apk",
+    "https://cdn.jsdelivr.net/gh/AnieelexZ/HoYoGacha@gh-pages/apk/app-release-v2.4.1.apk",
+    "https://anieelexz.github.io/HoYoGacha/apk/app-release-v2.4.1.apk"
+  ],
+  "apkSha256": "e6c71390cf6e5069683ec6d42743178b84c1ee735de41ad4f9b69cb24ea99695"
+}
