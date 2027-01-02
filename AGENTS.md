@@ -114,6 +114,9 @@ Windows PowerShell 快捷脚本：`.\build.ps1`（单测 + Debug APK）、`.\bui
   - Annotated git tag message、GitHub Release 正文及应用内更新弹窗面向普通用户，**每条只写一句简洁的用户视角标题**（无类名、无文件名、无代码参数、无长篇解释）。
 - **详细技术变更归档**：
   - 所有具体实现、类名、架构细节与兼容性说明**统一写入 `CHANGELOG.md`**。
+  - 根目录 `CHANGELOG.md` 仅保留当前活跃大版本线及最近 1 个稳定大版本，更早版本归档至 `docs/changelog/`（按大版本分文件，如 `v2.0-v2.3.md`、`v1.x.md`）。
+  - 发布正式版（`vX.Y.Z`）时，将同版本号下的 `-rcN` 过程条目合并归纳进正式版小节，不再在热日志中长期堆叠冗余 RC 段落。
+  - **上下文防膨胀硬约束**：日常开发与新会话严禁主动读取或全局搜索 `docs/changelog/`（仅在用户明确点名追溯旧版本历史时按需读取）；更新 `CHANGELOG.md` 时只需读取文件前 60 行对齐格式并在顶部追加，严禁整文件读入。
 
 ---
 
@@ -130,7 +133,7 @@ Windows PowerShell 快捷脚本：`.\build.ps1`（单测 + Debug APK）、`.\bui
 
 ### 权限与组件暴露
 
-- 仅声明必要权限：`INTERNET`、`ACCESS_NETWORK_STATE` 与 `WRITE_EXTERNAL_STORAGE`（`maxSdkVersion="28"`，仅用于 Android 8/9 保存二维码）。严禁新增不必要权限（如 `REQUEST_INSTALL_PACKAGES`）。
+- 仅声明必要权限：`INTERNET`、`ACCESS_NETWORK_STATE` 与 `REQUEST_INSTALL_PACKAGES`（用于应用内多线路下载并校验 SHA-256 后调起系统安装器更新；已移除不再需要的 `WRITE_EXTERNAL_STORAGE`），严禁新增其他不必要权限。
 - `<queries>` 仅声明 `com.mihoyo.hyperion`；仅 `.MainActivity` 为 `exported="true"` 且只含桌面启动器 `intent-filter`；`android:allowBackup="false"`。
 
 ### 凭证与 WebView 加固
@@ -143,7 +146,7 @@ Windows PowerShell 快捷脚本：`.\build.ps1`（单测 + Debug APK）、`.\bui
 
 ### 更新检查与开源合规
 
-- 更新检查仅由用户手动触发，所有镜像返回的 `releaseUrl` 与 `apkDownloadUrl` 必须经 `sanitizeRepoUrl` 校验归属 `https://github.com/AnieelexZ/HoYoGacha/releases`（含子路径），拦截路径穿越并拒绝非 HTTPS 降级。
+- 更新检查支持用户手动触发与 48 小时为周期的静默自动检查（仅发现新版本时展示非侵入式提示，严禁自动弹窗或后台自动下载），所有更新元数据与 APK 下载链接须经域名白名单校验、拒绝非 HTTPS 降级与 HTML 错误页，且安装前强制通过 SHA-256 完整性校验。
 - 正式发版强制校验固定签名证书 SHA-256（`55cc8b6abe41aa368ff7ceb8d4c39505d6817ab810bdd8abffc673048b930cb6`）且 `isDebuggable = false`。
 - 源码遵循 GPL-3.0，但启动图标排除在商业/再授权范围外；AGPL-3.0 运行时图标源（`StarRailRes`、`ZZZ-Plugin`）仅动态拉取，**禁止提交入库或打入 APK**。
 

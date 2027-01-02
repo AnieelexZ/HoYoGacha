@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.5.0" />
   <img src="https://img.shields.io/badge/MIUIX-0.9.5--rc06-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="MIUIX 0.9.5-rc06" />
   <img src="https://img.shields.io/badge/UIGF-v4.2%20%2F%20v4.1%20%2F%20v4.0-FF9800?style=flat-square" alt="UIGF v4.2" />
-  <img src="https://img.shields.io/badge/Release_APK-~2.1_MiB-2E7D32?style=flat-square" alt="Release APK ~2.1 MiB" />
+  <img src="https://img.shields.io/badge/Release_APK-~2.2_MiB-2E7D32?style=flat-square" alt="Release APK ~2.2 MiB" />
 </p>
 
 <p>
@@ -36,21 +36,21 @@
   <tr>
     <td width="50%" valign="top">
       <strong> MIUIX 柔光玻璃 UI 与丝滑交互</strong><br />
-      基于 <a href="https://github.com/compose-miuix-ui/miuix"><code>compose-miuix-ui/miuix</code></a>（<code>0.9.5-rc06</code>），提供可折叠大标题 <code>GlassTopAppBar</code>、底部 4 Tab 柔光玻璃 Dock（滑动切页 + 双击回顶）、原生弹簧侧滑动画（<code>PagerNavigationSpringSpec</code>）与冷启动自动记忆上次游戏/账号。
+      基于 <a href="https://github.com/compose-miuix-ui/miuix"><code>compose-miuix-ui/miuix</code></a>（<code>0.9.5-rc06</code>），提供可折叠大标题 <code>GlassTopAppBar</code>、底部 4 Tab 柔光玻璃 Dock（滑动切页 + 双击回顶）、双边果冻弹簧 Tab 指示器（<code>JellyTabRow</code>）与轻量物理动效（尊重系统减弱动画设置）、原生弹簧侧滑动画（<code>PagerNavigationSpringSpec</code>）与冷启动自动记忆上次游戏/账号。
     </td>
     <td width="50%" valign="top">
       <strong>多维抽卡分析与明细检索</strong><br />
-      核心 KPI、稀有度环形图、保底进度条、可展开出金柱状图与五星/S 级出货一览，自动匹配角色/武器/音擎/邦布头像，支持三游时间窗 50/50 歪池判定及按卡池、稀有度、类型、关键词的多条件明细筛选。
+      核心 KPI、稀有度环形图、保底进度条、可展开出金柱状图与五星/S 级出货一览，自动匹配角色/武器/音擎/邦布头像，支持三游时间窗 50/50 歪池判定、原神角色活动祈愿「捕获明光」独立识别、次数统计与专属渐变视觉，以及按卡池、稀有度、类型、关键词的多条件明细筛选。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <strong>三游实时便笺与每日福利签到</strong><br />
-      「我的」页支持国服三游实时便笺与每日游戏福利签到。
+      「我的」页支持国服三游实时便笺、每日 <code>00:05</code> 自动福利签到（可折叠签到卡片），以及三游前瞻直播兑换码自动获取与一键复制。
     </td>
     <td width="50%" valign="top">
       <strong>极致轻量与本地离线安全</strong><br />
-      内联 17 个矢量图标、单份高压缩 WebP 自适应图标与 R8 全量压缩，单 DEX 正式包约 <strong>2.1 MiB</strong>（Coil 缓存封顶 24 MB）；Room 本地存储、Keystore <code>AES-256-GCM</code> 加密凭证（fail-closed）、不落盘 <code>authkey</code>、禁用系统备份，「关于」页支持手动检查 GitHub 正式版更新。
+      内联 18 个矢量图标、单份高压缩 WebP 自适应图标与 R8 全量压缩，单 DEX 正式包约 <strong>2.2 MiB</strong>（Coil 缓存封顶 24 MB）；Room 本地存储、Keystore <code>AES-256-GCM</code> 加密凭证（fail-closed）、不落盘 <code>authkey</code>、禁用系统备份；支持 48 小时周期静默检查更新与「关于」页手动检查，内置 jsDelivr CDN / GitHub Pages / GitHub 多线路下载与 SHA-256 校验一键安装。
     </td>
   </tr>
 </table>
@@ -59,7 +59,7 @@
 
 | 游戏 | 代码 | 覆盖卡池 | 特性适配 |
 | :--- | :--- | :--- | :--- |
-| **原神** | `hk4e` / `hk4e_ugc` | 角色活动（`301`/`400`）、武器活动（`302`）、集录（`500`）、常驻（`200`）、新手（`100`）、千星奇域（`1000`/`2000`/`20011`/`20012`/`20021`/`20022`） | 自动合并角色双池共享保底，融合 `getBeyondGachaLog` 千星奇域卡池 |
+| **原神** | `hk4e` / `hk4e_ugc` | 角色活动（`301`/`400`）、武器活动（`302`）、集录（`500`）、常驻（`200`）、新手（`100`）、千星奇域（`1000`/`2000`/`20011`/`20012`/`20021`/`20022`） | 自动合并角色双池共享保底，识别角色活动祈愿「捕获明光」保底机制，融合 `getBeyondGachaLog` 千星奇域卡池 |
 | **崩坏：星穹铁道** | `hkrpg` | 角色活动（`11`）、光锥活动（`12`）、角色/光锥联动跃迁（`21`/`22`）、群星（`1`）、始发（`2`） | 升级 `/common/hkrpg_gacha_record/api/` 接口，联动跃迁自动路由 `getLdGachaLog` |
 | **绝区零** | `nap` | 独家频段（`2`）、音擎频段（`3`）、常驻频段（`1`）、邦布频段（`5`）、独家重映（`102`）、音擎回响（`103`） | 自动携带 `real_gacha_type`，原生适配 `S级 / A级 / B级` 稀有度体系 |
 
@@ -79,6 +79,7 @@
 
 前往 [GitHub Releases](https://github.com/AnieelexZ/HoYoGacha/releases/latest) 下载最新正式版 `app-release-v<version>.apk`（最低支持 **Android 8.0 / API 26**），版本变更详见 [CHANGELOG.md](CHANGELOG.md)。
 
+- **应用内多线路更新**：首次安装后，后续正式版可直接在应用内「关于」页通过 jsDelivr 镜像或 GitHub Pages 高速下载，自动校验 SHA-256 后调起系统安装器覆盖升级，无需手动前往 GitHub Releases 页面下载。
 - **固定正式签名**：CI 会强制校验以下证书指纹，所有正式版均支持直接覆盖升级并保留全部本地数据：
   ```text
   SHA-256: 55cc8b6abe41aa368ff7ceb8d4c39505d6817ab810bdd8abffc673048b930cb6
@@ -101,7 +102,7 @@
 app/src/main/java/com/hoyogacha/app/
 ├── data/
 │   ├── local/       # Room 数据库、账号/记录实体、偏好记忆、便笺/签到缓存与 fail-closed Keystore 凭证存储
-│   ├── remote/      # 抽卡 API、实时便笺/福利签到、手动更新检查、通行证客户端与头像图库
+│   ├── remote/      # 抽卡 API、实时便笺/福利签到、应用内多线路更新检查与下载（含 SHA-256 校验）、前瞻兑换码拉取、通行证客户端与头像图库
 │   └── repository/  # 数据合并、去重与迁移协调（不落盘 authkey）
 ├── domain/          # 保底/统计计算器、时间窗 50/50 歪池规则、UIGF v4.2/v4.1/v4.0 编解码
 ├── model/           # 游戏、卡池、实时便笺、签到与统计模型定义
@@ -164,6 +165,9 @@ app/src/main/java/com/hoyogacha/app/
   - Project Amber（`gi.yatta.moe`，原神角色/武器与原粹树脂图标）
   - Hakush.in（`api.hakush.in`）
   - 米游社观测枢公开静态接口（`api-takumi-static.mihoyo.com`、`act-webstatic.mihoyo.com`）
+- **前瞻直播兑换码社区数据源**（由客户端动态拉取，作为米游社官方前瞻接口的限时补充镜像）：
+  - [`babalae/genshin-redeem-code`](https://github.com/babalae/genshin-redeem-code)（原神前瞻兑换码社区镜像）
+  - [`moesnow/March7thAssistant`](https://github.com/moesnow/March7thAssistant)（星铁前瞻兑换码社区镜像）
 
 ## 隐私安全与开源协议
 
@@ -175,10 +179,10 @@ app/src/main/java/com/hoyogacha/app/
 <details>
 <summary>完整外部网络请求域名清单</summary>
 
-仅在用户主动同步、查看实时便笺、执行每日游戏福利签到、手动检查正式版更新或刷新图库时访问以下域名：
+仅在用户主动同步、查看实时便笺、执行每日游戏福利签到、48 小时周期静默检查更新元数据或用户主动检查/下载更新、拉取前瞻兑换码及刷新图库时访问以下域名：
 
-- **官方抽卡、便笺、签到与通行证接口**：`public-operation-{hk4e,hkrpg,nap}.mihoyo.com`、`public-operation-{hk4e,hkrpg,nap}-sg.hoyoverse.com`、`passport-api.miyoushe.com`、`api-takumi.miyoushe.com`、`api-takumi.mihoyo.com`、`api-takumi-record.mihoyo.com`、`act-api-takumi.mihoyo.com`、`act-nap-api.mihoyo.com`、`act.mihoyo.com`、`public-data-api.mihoyo.com`、`ys.mihoyo.com`、`sr.mihoyo.com`
-- **交互式安全验证与更新检查**：`static.geetest.com`（仅在触发风控时供用户手动完成验证）、`gitee.com` / `fastly.jsdelivr.net` / `cdn.jsdelivr.net` / `anieelexz.github.io` / `github.com`（仅在「关于」页手动点击检查更新时请求静态元数据与发布页跳转）
-- **图库与公开静态资源**：`gi.yatta.moe`、`cdn.jsdelivr.net`、`enka.network`、`api.hakush.in`、`api-takumi-static.mihoyo.com`、`act-webstatic.mihoyo.com`
+- **官方抽卡、便笺、签到、前瞻公告与通行证接口**：`public-operation-{hk4e,hkrpg,nap}.mihoyo.com`、`public-operation-{hk4e,hkrpg,nap}-sg.hoyoverse.com`、`passport-api.miyoushe.com`、`api-takumi.miyoushe.com`、`api-takumi.mihoyo.com`、`api-takumi-record.mihoyo.com`、`act-api-takumi.mihoyo.com`、`act-nap-api.mihoyo.com`、`act.mihoyo.com`、`public-data-api.mihoyo.com`、`ys.mihoyo.com`、`sr.mihoyo.com`、`bbs-api.miyoushe.com`、`bbs-api.mihoyo.com`
+- **交互式安全验证与更新检查**：`static.geetest.com`（仅在触发风控时供用户手动完成验证）、`gitee.com` / `fastly.jsdelivr.net` / `cdn.jsdelivr.net` / `anieelexz.github.io` / `github.com`（用于每 48 小时静默检查或手动检查更新元数据，以及在用户确认后多线路下载正式版 APK）
+- **图库、公开静态资源与社区镜像**：`gi.yatta.moe`、`cdn.jsdelivr.net`、`enka.network`、`api.hakush.in`、`api-takumi-static.mihoyo.com`、`act-webstatic.mihoyo.com`、`cnb.cool`、`m7a.top`、`raw.githubusercontent.com`
 
 </details>
